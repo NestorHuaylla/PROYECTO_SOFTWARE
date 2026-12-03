@@ -25,7 +25,13 @@ class AuthService {
   static Map<String, dynamic>? currentUser;
 
   /// POST /api/auth/register/ -> Crea Usuario + PerfilEstudiante en PostgreSQL
-  Future<bool> register(String identifier, String alias, String password) async {
+  /// Devuelve el `@identificador` definitivo asignado en base de datos.
+  Future<String> register(
+    String identifier,
+    String alias,
+    String password, {
+    bool isManualIdentifier = false,
+  }) async {
     try {
       final response = await http
           .post(
@@ -33,6 +39,7 @@ class AuthService {
             headers: const {'Content-Type': 'application/json'},
             body: jsonEncode({
               'identificador': identifier,
+              'es_identificador_manual': isManualIdentifier,
               'alias': alias,
               'password': password,
             }),
@@ -42,7 +49,10 @@ class AuthService {
       final data = _decodificarRespuesta(response);
       if (response.statusCode == 201) {
         _guardarSesion(data);
-        return true;
+        final serverId = (currentUser?['identificador'] as String?)?.trim();
+        return (serverId != null && serverId.isNotEmpty)
+            ? serverId
+            : identifier;
       }
 
       throw AuthException(

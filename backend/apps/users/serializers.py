@@ -4,9 +4,18 @@ from .models import PerfilEstudiante, Usuario
 
 
 class RegisterSerializer(serializers.Serializer):
-    """Valida los datos enviados por RegisterScreen de Flutter."""
+    """Valida los datos enviados por RegisterScreen de Flutter (Opción B híbrida)."""
 
-    identificador = serializers.CharField(max_length=50)
+    identificador = serializers.CharField(
+        max_length=50,
+        required=False,
+        allow_blank=True,
+        default='',
+    )
+    es_identificador_manual = serializers.BooleanField(
+        required=False,
+        default=False,
+    )
     alias = serializers.CharField(max_length=50)
     password = serializers.CharField(
         min_length=6,
@@ -16,7 +25,10 @@ class RegisterSerializer(serializers.Serializer):
     )
 
     def validate_identificador(self, value):
-        limpio = value.strip()
+        limpio = (value or '').strip()
+        if not limpio or limpio == '@':
+            return ''
+
         if not limpio.startswith('@'):
             limpio = f'@{limpio}'
 
@@ -33,9 +45,17 @@ class RegisterSerializer(serializers.Serializer):
             raise serializers.ValidationError(
                 'Usa solo letras, números, punto (.) o guion bajo (_).'
             )
-        if Usuario.objects.filter(identificador__iexact=limpio).exists():
-            raise serializers.ValidationError('Este identificador ya está registrado.')
         return limpio
+
+    def validate(self, attrs):
+        identificador = attrs.get('identificador') or ''
+        es_manual = bool(attrs.get('es_identificador_manual', False))
+        if identificador and es_manual:
+            if Usuario.objects.filter(identificador__iexact=identificador).exists():
+                raise serializers.ValidationError(
+                    {'identificador': 'Este identificador ya está registrado.'}
+                )
+        return attrs
 
     def validate_alias(self, value):
         limpio = value.strip()

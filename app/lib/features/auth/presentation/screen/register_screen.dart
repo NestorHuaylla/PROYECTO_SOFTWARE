@@ -52,6 +52,11 @@ class _RegisterScreenState extends State<RegisterScreen>
   String _errorMessage = '';
   String _successMessage = '';
 
+  // Estado Opción B: autogeneración en tiempo real del @identificador desde el Alias
+  int _autoSuffix = 100 + math.Random().nextInt(900);
+  bool _idEditedManually = false;
+  bool _updatingIdInternally = false;
+
   @override
   void initState() {
     super.initState();
@@ -147,9 +152,74 @@ Route<void> _buildLoginRoute({String? initialUser}) {
       widget.onGoToLogin!();
     } else {
       Navigator.of(context).pushReplacement(
-  _buildLoginRoute(),
-);
+        _buildLoginRoute(),
+      );
     }
+  }
+
+  String _slugifyAliasForId(String rawAlias) {
+    const mapTildes = <String, String>{
+      'á': 'a',
+      'é': 'e',
+      'í': 'i',
+      'ó': 'o',
+      'ú': 'u',
+      'ü': 'u',
+      'ñ': 'n',
+    };
+
+    final lower = rawAlias.trim().toLowerCase();
+    if (lower.isEmpty) return '';
+
+    final buffer = StringBuffer();
+    for (final rune in lower.runes) {
+      final ch = String.fromCharCode(rune);
+      final mapped = mapTildes[ch] ?? ch;
+      if (RegExp(r'[a-z0-9._]').hasMatch(mapped)) {
+        buffer.write(mapped);
+      } else if (mapped == ' ' || mapped == '-') {
+        buffer.write('.');
+      }
+    }
+
+    var clean = buffer.toString().replaceAll(RegExp(r'\.{2,}'), '.');
+    clean = clean.replaceAll(RegExp(r'^[._]+|[._]+$'), '');
+    if (clean.isEmpty) clean = 'est';
+    if (clean.length > 34) clean = clean.substring(0, 34);
+    return '${clean}_$_autoSuffix';
+  }
+
+  void _handleAliasChanged(String value) {
+    if (_idEditedManually) return;
+    _updatingIdInternally = true;
+    final generated = _slugifyAliasForId(value);
+    _identifierController.value = TextEditingValue(
+      text: generated,
+      selection: TextSelection.collapsed(offset: generated.length),
+    );
+    _updatingIdInternally = false;
+    if (mounted) setState(() {});
+  }
+
+  void _handleIdentifierChanged(String value) {
+    if (_updatingIdInternally) return;
+    final trimmed = value.trim();
+    if (trimmed.isEmpty) {
+      _idEditedManually = false;
+      _handleAliasChanged(_aliasController.text);
+      return;
+    }
+    if (!_idEditedManually) {
+      setState(() => _idEditedManually = true);
+    }
+  }
+
+  void _regenerateSuggestedId() {
+    setState(() {
+      _autoSuffix = 100 + math.Random().nextInt(900);
+      _idEditedManually = false;
+    });
+    _handleAliasChanged(_aliasController.text);
   }
 
   Future<void> _handleRegisterSubmit() async {
@@ -159,16 +229,26 @@ Route<void> _buildLoginRoute({String? initialUser}) {
       _successMessage = '';
     });
 
-    final cleanId = _identifierController.text.trim();
     final cleanAlias = _aliasController.text.trim();
+    var cleanId = _identifierController.text.trim().replaceFirst(RegExp(r'^@+'), '');
     final pass = _passwordController.text;
 
-    if (cleanId.isEmpty) {
-      setState(() => _errorMessage = 'El identificador es obligatorio');
-      return;
-    }
     if (cleanAlias.isEmpty) {
       setState(() => _errorMessage = 'El alias es obligatorio');
+      return;
+    }
+    if (cleanAlias.length < 2) {
+      setState(() => _errorMessage = 'El alias debe tener al menos 2 caracteres');
+      return;
+    }
+    if (cleanId.isEmpty) {
+      cleanId = _slugifyAliasForId(cleanAlias);
+      _idEditedManually = false;
+    }
+    if (cleanId.length < 3) {
+      setState(
+        () => _errorMessage = 'El identificador debe tener al menos 3 caracteres',
+      );
       return;
     }
     if (pass.isEmpty) {
@@ -185,22 +265,27 @@ Route<void> _buildLoginRoute({String? initialUser}) {
     setState(() => _isLoading = true);
 
     try {
-      final formattedId = cleanId.startsWith('@') ? cleanId : '@$cleanId';
-      await AuthService().register(formattedId, cleanAlias, pass);
+      final formattedId = '@$cleanId';
+      final createdId = await AuthService().register(
+        formattedId,
+        cleanAlias,
+        pass,
+        isManualIdentifier: _idEditedManually,
+      );
 
       if (!mounted) return;
       setState(() {
         _isLoading = false;
-        _successMessage = 'Cuenta creada correctamente';
+        _successMessage = 'Cuenta creada · Tu ID es $createdId';
       });
 
-      Future.delayed(const Duration(milliseconds: 650), () {
+      Future.delayed(const Duration(milliseconds: 750), () {
         if (!mounted) return;
-                if (widget.onRegisterSuccess != null) {
-          widget.onRegisterSuccess!(formattedId, cleanAlias);
+        if (widget.onRegisterSuccess != null) {
+          widget.onRegisterSuccess!(createdId, cleanAlias);
         } else {
           Navigator.of(context).pushReplacement(
-            _buildLoginRoute(initialUser: formattedId),
+            _buildLoginRoute(initialUser: createdId),
           );
         }
       });
@@ -684,15 +769,49 @@ Route<void> _buildLoginRoute({String? initialUser}) {
                                               crossAxisAlignment:
                                                   CrossAxisAlignment.start,
                                               children: [
-                                                // Campo 1: Identificador único
+                                                // Campo 1: Alias (al escribir autogenera el @identificador abajo)
                                                 _buildCrystalTextField(
-                                                  label: 'IDENTIFICADOR ÚNICO',
-                                                  hint: 'estudiante2026',
+                                                  label: 'ALIAS',
+                                                  hint:
+                                                      '¿Cómo quieres que te llamemos?',
+                                                  controller: _aliasController,
+                                                  focusNode: _aliasFocus,
+                                                  isFocused:
+                                                      _focusedField == 'alias',
+                                                  onChanged: _handleAliasChanged,
+                                                  labelColor: cleanLabelText,
+                                                  textColor: textMain,
+                                                  mutedColor: textMuted,
+                                                  fillColor:
+                                                      _focusedField == 'alias'
+                                                          ? inputFocusedBg
+                                                          : inputGlassBg,
+                                                  borderColor:
+                                                      _focusedField == 'alias'
+                                                          ? cleanIconColor
+                                                          : glassBorder,
+                                                  prefixWidget: Icon(
+                                                    Icons.person_outline_rounded,
+                                                    size: 18,
+                                                    color: cleanIconColor,
+                                                  ),
+                                                ),
+                                                const SizedBox(height: 14),
+
+                                                // Campo 2: Identificador único (autogenerado en vivo, pero editable)
+                                                _buildCrystalTextField(
+                                                  label: _idEditedManually
+                                                      ? 'IDENTIFICADOR ÚNICO · PERSONALIZADO'
+                                                      : 'IDENTIFICADOR ÚNICO · AUTOGENERADO',
+                                                  hint:
+                                                      'Se genera al escribir tu alias',
                                                   controller:
                                                       _identifierController,
                                                   focusNode: _idFocus,
                                                   isFocused:
                                                       _focusedField == 'id',
+                                                  onChanged:
+                                                      _handleIdentifierChanged,
                                                   labelColor: cleanLabelText,
                                                   textColor: textMain,
                                                   mutedColor: textMuted,
@@ -714,33 +833,15 @@ Route<void> _buildLoginRoute({String? initialUser}) {
                                                       color: cleanIconColor,
                                                     ),
                                                   ),
-                                                ),
-                                                const SizedBox(height: 14),
-
-                                                // Campo 2: Alias
-                                                _buildCrystalTextField(
-                                                  label: 'ALIAS',
-                                                  hint:
-                                                      '¿Cómo quieres que te llamemos?',
-                                                  controller: _aliasController,
-                                                  focusNode: _aliasFocus,
-                                                  isFocused:
-                                                      _focusedField == 'alias',
-                                                  labelColor: cleanLabelText,
-                                                  textColor: textMain,
-                                                  mutedColor: textMuted,
-                                                  fillColor:
-                                                      _focusedField == 'alias'
-                                                          ? inputFocusedBg
-                                                          : inputGlassBg,
-                                                  borderColor:
-                                                      _focusedField == 'alias'
-                                                          ? cleanIconColor
-                                                          : glassBorder,
-                                                  prefixWidget: Icon(
-                                                    Icons.person_outline_rounded,
-                                                    size: 18,
-                                                    color: cleanIconColor,
+                                                  suffixWidget: IconButton(
+                                                    tooltip: 'Generar otro ID',
+                                                    onPressed:
+                                                        _regenerateSuggestedId,
+                                                    icon: Icon(
+                                                      Icons.autorenew_rounded,
+                                                      size: 18,
+                                                      color: cleanIconColor,
+                                                    ),
                                                   ),
                                                 ),
                                                 const SizedBox(height: 14),
@@ -1281,6 +1382,7 @@ Route<void> _buildLoginRoute({String? initialUser}) {
     required Color borderColor,
     required Widget prefixWidget,
     Widget? suffixWidget,
+    ValueChanged<String>? onChanged,
     bool obscureText = false,
   }) {
     return Column(
@@ -1310,6 +1412,7 @@ Route<void> _buildLoginRoute({String? initialUser}) {
           child: TextField(
             controller: controller,
             focusNode: focusNode,
+            onChanged: onChanged,
             obscureText: obscureText,
             style: TextStyle(
               fontSize: 14,

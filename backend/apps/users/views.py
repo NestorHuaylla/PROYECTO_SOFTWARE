@@ -1,4 +1,6 @@
 import json
+import random
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -37,6 +39,45 @@ def generar_tokens(usuario):
     }
 
 
+def _normalizar_base_id(texto):
+    sin_tildes = ''.join(
+        c
+        for c in unicodedata.normalize('NFKD', (texto or '').lower())
+        if not unicodedata.combining(c)
+    )
+    reemplazado = sin_tildes.replace(' ', '.').replace('-', '.')
+    limpio = ''.join(c for c in reemplazado if c.isalnum() or c in '._')
+    while '..' in limpio:
+        limpio = limpio.replace('..', '.')
+    limpio = limpio.strip('._')
+    if len(limpio) < 3:
+        limpio = f'{limpio}kdr'[:6] if limpio else 'estkdr'
+    return limpio[:38]
+
+
+def _resolver_identificador_unico(alias, preferido=''):
+    candidato = (preferido or '').strip()
+    if candidato:
+        if not candidato.startswith('@'):
+            candidato = f'@{candidato}'
+        if not Usuario.objects.filter(identificador__iexact=candidato).exists():
+            return candidato
+
+    base = _normalizar_base_id(alias)
+    for _ in range(25):
+        sufijo = random.randint(100, 999)
+        propuesta = f'@{base}_{sufijo}'
+        if not Usuario.objects.filter(identificador__iexact=propuesta).exists():
+            return propuesta
+
+    secuencia = 1000
+    while True:
+        propuesta = f'@{base}_{secuencia}'
+        if not Usuario.objects.filter(identificador__iexact=propuesta).exists():
+            return propuesta
+        secuencia += 1
+
+
 class RegisterView(APIView):
     """POST /api/auth/register/ -> crea Usuario + PerfilEstudiante y devuelve tokens."""
 
@@ -48,10 +89,15 @@ class RegisterView(APIView):
         serializer.is_valid(raise_exception=True)
         datos = serializer.validated_data
 
+        identificador_final = _resolver_identificador_unico(
+            alias=datos['alias'],
+            preferido=datos.get('identificador', ''),
+        )
+
         try:
             with transaction.atomic():
                 usuario = Usuario.objects.create(
-                    identificador=datos['identificador'],
+                    identificador=identificador_final,
                     alias=datos['alias'],
                     password_hash=make_password(datos['password']),
                     rol='ESTUDIANTE',
