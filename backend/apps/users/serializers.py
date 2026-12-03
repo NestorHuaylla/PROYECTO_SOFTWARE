@@ -122,3 +122,5 @@ class UsuarioPerfilSerializer(serializers.ModelSerializer):
                 else None
             ),
         }
+class GoogleAuthSerializer(serializers.Serializer):
+    id_token = serializers.CharField()

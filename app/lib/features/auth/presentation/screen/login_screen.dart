@@ -149,21 +149,22 @@ class _KadirLoginScreenState extends State<KadirLoginScreen>
   }
 
   Future<void> _handleGoogleTap() async {
-    if (_isSubmitting) return;
-    FocusScope.of(context).unfocus();
+  if (_isSubmitting) return;
+  FocusScope.of(context).unfocus();
 
-    if (widget.onGoogleContinue != null) {
-      widget.onGoogleContinue!();
-      return;
-    }
+  if (widget.onGoogleContinue != null) {
+    widget.onGoogleContinue!();
+    return;
+  }
 
-    setState(() {
-      _isSubmitting = true;
-      _mensajeResultado = '';
-      _tipoMensaje = _FeedbackType.none;
-    });
+  setState(() {
+    _isSubmitting = true;
+    _mensajeResultado = '';
+    _tipoMensaje = _FeedbackType.none;
+  });
 
-    await Future<void>.delayed(const Duration(milliseconds: 450));
+  try {
+    await AuthService().signInWithGoogle();
     if (!mounted) return;
 
     setState(() {
@@ -176,7 +177,15 @@ class _KadirLoginScreenState extends State<KadirLoginScreen>
     if (!mounted) return;
 
     widget.onLoginSuccess?.call();
+  } catch (error) {
+    if (!mounted) return;
+    setState(() {
+      _isSubmitting = false;
+      _mensajeResultado = '$error';
+      _tipoMensaje = _FeedbackType.error;
+    });
   }
+}
   @override
   Widget build(BuildContext context) {
     final tokens = _KadirLoginTokens.fromMode(widget.paletteMode);

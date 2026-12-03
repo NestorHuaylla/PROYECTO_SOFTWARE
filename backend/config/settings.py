@@ -128,3 +128,7 @@ SIMPLE_JWT = {
     'USER_ID_FIELD': 'id_usuario',
     'USER_ID_CLAIM': 'user_id',
 }
+GOOGLE_WEB_CLIENT_ID = os.getenv(
+    'GOOGLE_WEB_CLIENT_ID',
+    '738468547661-a17rnanp485kvqevtrfgnv12rusddi4o.apps.googleusercontent.com',
+).strip()

@@ -1,3 +1,9 @@
+import json
+import urllib.error
+import urllib.parse
+import urllib.request
+
+from django.conf import settings
 from django.contrib.auth.hashers import check_password, make_password
 from django.db import IntegrityError, transaction
 from django.db.models import Q
@@ -14,6 +20,7 @@ from apps.gamification.models import ReglaNivel
 
 from .models import PerfilEstudiante, Usuario
 from .serializers import (
+    GoogleAuthSerializer,
     LoginSerializer,
     RefreshSerializer,
     RegisterSerializer,
@@ -128,6 +135,131 @@ class LoginView(APIView):
         return Response(
             {
                 'mensaje': 'Inicio de sesión exitoso.',
+                'usuario': UsuarioPerfilSerializer(usuario).data,
+                'tokens': generar_tokens(usuario),
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+class GoogleAuthView(APIView):
+    """POST /api/auth/google/ -> valida id_token con Google y crea/inicia sesión en PostgreSQL."""
+
+    authentication_classes = []
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        serializer = GoogleAuthSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        id_token = serializer.validated_data['id_token'].strip()
+
+        web_client_id = getattr(settings, 'GOOGLE_WEB_CLIENT_ID', '')
+        if not web_client_id or web_client_id.startswith('PEGA_AQUI'):
+            return Response(
+                {'error': 'Falta configurar GOOGLE_WEB_CLIENT_ID en el .env del servidor.'},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
+        query = urllib.parse.urlencode({'id_token': id_token})
+        url = f'https://oauth2.googleapis.com/tokeninfo?{query}'
+
+        try:
+            with urllib.request.urlopen(url, timeout=8) as resp:
+                info = json.loads(resp.read().decode('utf-8'))
+        except urllib.error.HTTPError:
+            return Response(
+                {'error': 'Token de Google inválido o expirado.'},
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
+        except Exception:
+            return Response(
+                {'error': 'No se pudo verificar el token con Google.'},
+                status=status.HTTP_502_BAD_GATEWAY,
+            )
+
+        if info.get('aud') != web_client_id:
+            return Response(
+                {'error': 'El Client ID del token no coincide con GOOGLE_WEB_CLIENT_ID.'},
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
+
+        if info.get('iss') not in ('accounts.google.com', 'https://accounts.google.com'):
+            return Response(
+                {'error': 'Emisor de token inválido.'},
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
+
+        google_sub = str(info.get('sub') or '').strip()
+        if not google_sub:
+            return Response(
+                {'error': 'Google no devolvió identificador de cuenta.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        email = (info.get('email') or '').strip().lower()
+        nombre = (info.get('name') or '').strip()
+        marca_google = f'!google:{google_sub}'
+
+        usuario = Usuario.objects.filter(password_hash=marca_google).first()
+
+        if usuario is None:
+            prefijo_email = email.split('@')[0] if '@' in email else 'estudiante'
+            limpio = ''.join(ch for ch in prefijo_email if ch.isalnum() or ch in '._')
+            if len(limpio) < 3:
+                limpio = f'{limpio}kadir'
+            base_id = limpio[:40]
+            candidato_id = f'@{base_id}'
+            n = 1
+            while Usuario.objects.filter(identificador__iexact=candidato_id).exists():
+                candidato_id = f'@{base_id}_{n}'
+                n += 1
+
+            base_alias = (nombre or prefijo_email or 'Estudiante')[:42].strip()
+            if len(base_alias) < 2:
+                base_alias = 'Estudiante'
+            candidato_alias = base_alias
+            m = 2
+            while Usuario.objects.filter(alias__iexact=candidato_alias).exists():
+                candidato_alias = f'{base_alias} {m}'
+                m += 1
+
+            with transaction.atomic():
+                usuario = Usuario.objects.create(
+                    identificador=candidato_id,
+                    alias=candidato_alias,
+                    password_hash=marca_google,
+                    rol='ESTUDIANTE',
+                    esta_activo=True,
+                )
+                nivel_inicial = ReglaNivel.objects.order_by('nivel').first()
+                if nivel_inicial is None:
+                    nivel_inicial = ReglaNivel.objects.create(
+                        nivel=1,
+                        nombre_rango='Inicial',
+                        puntos_minimos_requeridos=0,
+                        descripcion_insignia='Nivel inicial de KADIR',
+                    )
+                PerfilEstudiante.objects.create(
+                    id_usuario=usuario,
+                    nivel_actual=nivel_inicial,
+                    puntos_totales=0,
+                    racha_actual_dias=0,
+                    racha_maxima_dias=0,
+                )
+
+        if usuario.esta_activo is False:
+            return Response(
+                {'error': 'Esta cuenta está desactivada.'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        ahora = timezone.now()
+        Usuario.objects.filter(pk=usuario.pk).update(ultimo_login=ahora)
+        usuario.ultimo_login = ahora
+
+        return Response(
+            {
+                'mensaje': 'Autenticado con Google correctamente.',
                 'usuario': UsuarioPerfilSerializer(usuario).data,
                 'tokens': generar_tokens(usuario),
             },

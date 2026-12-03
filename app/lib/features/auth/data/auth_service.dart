@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'package:google_sign_in/google_sign_in.dart';
 import 'package:http/http.dart' as http;
 
 class AuthException implements Exception {
@@ -14,6 +15,11 @@ class AuthService {
   /// URL pública de tu backend Django en AWS EC2
   static const String baseUrl = 'http://3.18.3.0:8000/api';
 
+  /// PEGA AQUÍ TU ID DE CLIENTE DE APLICACIÓN WEB (.apps.googleusercontent.com)
+  static const String googleWebClientId =
+      '738468547661-a17rnanp485kvqevtrfgnv12rusddi4o.apps.googleusercontent.com';
+
+  static bool _googleInitialized = false;
   static String? accessToken;
   static String? refreshToken;
   static Map<String, dynamic>? currentUser;
@@ -40,7 +46,10 @@ class AuthService {
       }
 
       throw AuthException(
-        _extraerError(data, 'No se pudo registrar la cuenta (${response.statusCode}).'),
+        _extraerError(
+          data,
+          'No se pudo registrar la cuenta (${response.statusCode}).',
+        ),
       );
     } on TimeoutException {
       throw const AuthException('Tiempo agotado al conectar con el servidor AWS.');
@@ -79,6 +88,65 @@ class AuthService {
     throw AuthException('Error del servidor (${response.statusCode}).');
   }
 
+  /// Google Sign-In v7 -> Obtiene idToken y lo valida en POST /api/auth/google/
+  Future<bool> signInWithGoogle() async {
+    if (googleWebClientId.startsWith('PEGA_AQUI')) {
+      throw const AuthException(
+        'Falta pegar tu googleWebClientId en auth_service.dart.',
+      );
+    }
+
+    try {
+      if (!_googleInitialized) {
+        await GoogleSignIn.instance.initialize(
+          serverClientId: googleWebClientId,
+        );
+        _googleInitialized = true;
+      }
+
+      final GoogleSignInAccount account =
+          await GoogleSignIn.instance.authenticate();
+      final String? idToken = account.authentication.idToken;
+
+      if (idToken == null || idToken.isEmpty) {
+        throw const AuthException(
+          'Google no devolvió idToken. Verifica tu Web Client ID y SHA-1.',
+        );
+      }
+
+      final response = await http
+          .post(
+            Uri.parse('$baseUrl/auth/google/'),
+            headers: const {'Content-Type': 'application/json'},
+            body: jsonEncode({'id_token': idToken}),
+          )
+          .timeout(const Duration(seconds: 15));
+
+      final data = _decodificarRespuesta(response);
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        _guardarSesion(data);
+        return true;
+      }
+
+      throw AuthException(
+        _extraerError(data, 'No se pudo validar tu cuenta de Google.'),
+      );
+    } on GoogleSignInException catch (e) {
+      if (e.code == GoogleSignInExceptionCode.canceled) {
+        throw const AuthException('Inicio con Google cancelado.');
+      }
+      throw AuthException(
+        'Error de Google (${e.code.name}). Revisa SHA-1 y Client ID.',
+      );
+    } on TimeoutException {
+      throw const AuthException('Tiempo agotado al conectar con AWS.');
+    } on AuthException {
+      rethrow;
+    } catch (_) {
+      throw const AuthException('No se pudo conectar con Google o AWS.');
+    }
+  }
+
   /// GET /api/users/me/ -> Obtiene el perfil actualizado usando el token JWT
   Future<Map<String, dynamic>?> fetchMe() async {
     final token = accessToken;
@@ -96,8 +164,6 @@ class AuthService {
 
     if (response.statusCode == 200) {
       currentUser = _decodificarRespuesta(response);
-
-  
       return currentUser;
     }
     return null;
@@ -107,6 +173,9 @@ class AuthService {
     accessToken = null;
     refreshToken = null;
     currentUser = null;
+    if (_googleInitialized) {
+      unawaited(GoogleSignIn.instance.signOut().catchError((_) {}));
+    }
   }
 
   void _guardarSesion(Map<String, dynamic> data) {
@@ -122,11 +191,11 @@ class AuthService {
   }
 
   Map<String, dynamic> _decodificarRespuesta(http.Response response) {
-  if (response.bodyBytes.isEmpty) return <String, dynamic>{};
-  final texto = utf8.decode(response.bodyBytes, allowMalformed: true);
-  final decoded = jsonDecode(texto);
-  return decoded is Map<String, dynamic> ? decoded : <String, dynamic>{};
-}
+    if (response.bodyBytes.isEmpty) return <String, dynamic>{};
+    final texto = utf8.decode(response.bodyBytes, allowMalformed: true);
+    final decoded = jsonDecode(texto);
+    return decoded is Map<String, dynamic> ? decoded : <String, dynamic>{};
+  }
 
   String _extraerError(Map<String, dynamic> data, String porDefecto) {
     if (data['error'] is String) return data['error'] as String;

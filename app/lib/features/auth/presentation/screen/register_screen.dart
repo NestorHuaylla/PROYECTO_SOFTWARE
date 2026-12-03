@@ -213,35 +213,42 @@ Route<void> _buildLoginRoute({String? initialUser}) {
     }
   }
 
-  void _handleGoogleContinue() {
-    FocusScope.of(context).unfocus();
+  Future<void> _handleGoogleContinue() async {
+  if (_isLoading) return;
+  FocusScope.of(context).unfocus();
+  setState(() {
+    _errorMessage = '';
+    _successMessage = '';
+    _isLoading = true;
+  });
+
+  try {
+    await AuthService().signInWithGoogle();
+    if (!mounted) return;
+
     setState(() {
-      _errorMessage = '';
-      _isLoading = true;
+      _isLoading = false;
+      _successMessage = 'Conectado con Google correctamente';
     });
 
-    Future.delayed(const Duration(milliseconds: 500), () {
-      if (!mounted) return;
-      setState(() {
-        _isLoading = false;
-        _successMessage = 'Conectado con Google correctamente';
-      });
+    final selectedPalette = widget.initialPalette;
+    await Future<void>.delayed(const Duration(milliseconds: 650));
+    if (!mounted) return;
 
-      Future.delayed(const Duration(milliseconds: 650), () {
-        if (!mounted) return;
-        if (widget.onRegisterSuccess != null) {
-          widget.onRegisterSuccess!(
-            '@estudiante_google',
-            'Estudiante Kadir',
-          );
-        } else {
-          Navigator.of(context).pushReplacement(
-            _buildLoginRoute(),
-          );
-        }
-      });
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute(
+        builder: (_) => KadirShellScreen(initialPalette: selectedPalette),
+      ),
+      (route) => false,
+    );
+  } catch (error) {
+    if (!mounted) return;
+    setState(() {
+      _isLoading = false;
+      _errorMessage = '$error';
     });
   }
+}
 
   @override
   Widget build(BuildContext context) {
