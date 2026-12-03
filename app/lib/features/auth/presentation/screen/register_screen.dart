@@ -34,7 +34,6 @@ class _RegisterScreenState extends State<RegisterScreen>
   late final AnimationController _ambientController;
   late final AnimationController _haloController;
   late final AnimationController _crystal3DController;
-  late final AnimationController _causticController;
   late final AnimationController _enterController;
 
   // Controladores de texto y foco
@@ -79,13 +78,7 @@ class _RegisterScreenState extends State<RegisterScreen>
       duration: const Duration(seconds: 9),
     )..repeat();
 
-    // 4. Barrido cáustico continuo de extremo a extremo sobre el cuadro (8.5s)
-    _causticController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 8500),
-    )..repeat();
-
-    // 5. Entrada escalonada suave al abrir la pantalla
+    // 4. Entrada escalonada suave al abrir la pantalla
     _enterController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 850),
@@ -116,7 +109,6 @@ class _RegisterScreenState extends State<RegisterScreen>
     _ambientController.dispose();
     _haloController.dispose();
     _crystal3DController.dispose();
-    _causticController.dispose();
     _enterController.dispose();
     _identifierController.dispose();
     _aliasController.dispose();
@@ -919,60 +911,6 @@ Route<void> _buildLoginRoute({String? initialUser}) {
                                               ),
                                             ),
                                           ),
-
-                                          // Barrido cáustico continuo de extremo a extremo
-                                          Positioned.fill(
-                                            child: IgnorePointer(
-                                              child: AnimatedBuilder(
-                                                animation: _causticController,
-                                                builder: (context, _) {
-                                                  final xSlide = -1.8 +
-                                                      (_causticController
-                                                              .value *
-                                                          3.8);
-                                                  return FractionalTranslation(
-                                                    translation:
-                                                        Offset(xSlide, 0),
-                                                    child: Transform.rotate(
-                                                      angle: -0.40,
-                                                      child: Container(
-                                                        width: 95,
-                                                        decoration:
-                                                            BoxDecoration(
-                                                          gradient:
-                                                              LinearGradient(
-                                                            colors: [
-                                                              Colors
-                                                                  .transparent,
-                                                              _alpha(
-                                                                const Color(
-                                                                  0xFFCCFBF1,
-                                                                ),
-                                                                0.32,
-                                                              ),
-                                                              _alpha(
-                                                                Colors.white,
-                                                                0.52,
-                                                              ),
-                                                              _alpha(
-                                                                const Color(
-                                                                  0xFFE9D5FF,
-                                                                ),
-                                                                0.30,
-                                                              ),
-                                                              Colors
-                                                                  .transparent,
-                                                            ],
-                                                          ),
-                                                        ),
-                                                      ),
-                                                    ),
-                                                  );
-                                                },
-                                              ),
-                                            ),
-                                          ),
-
                                         ],
                                       ),
                                     ),

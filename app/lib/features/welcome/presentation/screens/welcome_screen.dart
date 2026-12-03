@@ -103,12 +103,11 @@ class _WelcomeScreenState extends State<WelcomeScreen>
 
   late final AnimationController _ambientController;
   late final AnimationController _orbitController;
-  late final AnimationController _causticController;
 
   @override
   void initState() {
     super.initState();
-  _mode = widget.initialPalette;
+    _mode = widget.initialPalette;
 
     _ambientController = AnimationController(
       vsync: this,
@@ -119,18 +118,12 @@ class _WelcomeScreenState extends State<WelcomeScreen>
       vsync: this,
       duration: const Duration(seconds: 26),
     )..repeat();
-
-    _causticController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 5200),
-    )..repeat();
   }
 
   @override
   void dispose() {
     _ambientController.dispose();
     _orbitController.dispose();
-    _causticController.dispose();
     super.dispose();
   }
 
@@ -976,36 +969,6 @@ void _handleLogin() {
                           ),
                         ),
                       ),
-                    ),
-
-                    // Barrido cáustico continuo de extremo a extremo cruzando el cristal
-                    AnimatedBuilder(
-                      animation: _causticController,
-                      builder: (context, _) {
-                        final progress = _causticController.value;
-                        return FractionalTranslation(
-                          translation: Offset(-1.6 + progress * 3.4, 0),
-                          child: Transform.rotate(
-                            angle: -0.32,
-                            child: Container(
-                              width: 96,
-                              height: 90,
-                              decoration: BoxDecoration(
-                                gradient: LinearGradient(
-                                  colors: [
-                                    Colors.transparent,
-                                    _alpha(const Color(0xFFCCFBF1), 0.55),
-                                    _alpha(Colors.white, 0.82),
-                                    _alpha(const Color(0xFFE9D5FF), 0.52),
-                                    Colors.transparent,
-                                  ],
-                                  stops: const [0.0, 0.32, 0.50, 0.70, 1.0],
-                                ),
-                              ),
-                            ),
-                          ),
-                        );
-                      },
                     ),
 
                     // Contenido del botón primario
