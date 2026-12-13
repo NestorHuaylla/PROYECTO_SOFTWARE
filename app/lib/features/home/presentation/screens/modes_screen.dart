@@ -3,15 +3,9 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'home_screen.dart'; // Reutiliza KadirPaletteMode y KadirPalette
 
-/// ============================================================================
-/// 1. MODELOS DE ÁREAS ACADÉMICAS Y ESTILOS POR PALETA
-/// ============================================================================
+import '../../domain/practice.dart';
 
-enum KadirAreaId {
-  logicoMatematico,
-  comprensionLectora,
-  ciencias,
-}
+export '../../domain/practice.dart' show KadirAreaId;
 
 class KadirAreaInfo {
   final KadirAreaId id;
@@ -146,11 +140,7 @@ class KadirModesScreen extends StatelessWidget {
     this.userAlias = 'Estudiante Kadir',
     this.streakDays = 3,
     this.selectedArea,
-    this.areaProgress = const {
-      KadirAreaId.logicoMatematico: 64,
-      KadirAreaId.comprensionLectora: 72,
-      KadirAreaId.ciencias: 58,
-    },
+    this.areaProgress = const {},
     this.onSelectArea,
     this.onBackToHome,
     this.onOpenProgress,
@@ -255,7 +245,7 @@ class KadirModesScreen extends StatelessWidget {
                                                       palette: palette,
                                                       progressPercent:
                                                           (areaProgress[area.id] ??
-                                                                  50)
+                                                                  0)
                                                               .clamp(0, 100),
                                                       isSelected:
                                                           selectedArea ==
@@ -309,7 +299,7 @@ class KadirModesScreen extends StatelessWidget {
                                                 palette: palette,
                                                 progressPercent:
                                                     (areaProgress[area.id] ??
-                                                            50)
+                                                            0)
                                                         .clamp(0, 100),
                                                 isSelected:
                                                     selectedArea == area.id,

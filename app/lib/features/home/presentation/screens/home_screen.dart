@@ -1173,7 +1173,7 @@ class _PortalAndMascotPainter extends CustomPainter {
       canvas.save();
       canvas.translate(mascotX, mascotY);
       canvas.scale(mascotScale);
-      _drawMascot(
+      KadirMascotPainter(palette, mascotId).drawMascot(
         canvas,
         unit * 0.42,
         opacity: mascotOpacity,
@@ -1330,7 +1330,39 @@ class _PortalAndMascotPainter extends CustomPainter {
     );
   }
 
-  void _drawMascot(
+  @override
+  bool shouldRepaint(covariant _PortalAndMascotPainter oldDelegate) {
+    return oldDelegate.ambientT != ambientT ||
+        oldDelegate.walkT != walkT ||
+        oldDelegate.isTransitioning != isTransitioning ||
+        oldDelegate.palette.name != palette.name ||
+        oldDelegate.mascotId != mascotId;
+  }
+}
+
+/// Comparte el personaje de inicio con la conversación de Analogías.
+class KadirMascotPainter extends CustomPainter {
+  final KadirPalette palette;
+  final KadirMascotId mascotId;
+
+  const KadirMascotPainter(this.palette, this.mascotId);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.save();
+    canvas.translate(size.width / 2, size.height * 0.44);
+    drawMascot(canvas, size.shortestSide * 0.42,
+        opacity: 1, excited: true, stridePhase: 0);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant KadirMascotPainter oldDelegate) {
+    return oldDelegate.palette.name != palette.name ||
+        oldDelegate.mascotId != mascotId;
+  }
+
+  void drawMascot(
     Canvas canvas,
     double r, {
     required double opacity,
@@ -1469,14 +1501,5 @@ class _PortalAndMascotPainter extends CustomPainter {
         ..strokeWidth = 1.8
         ..color = _withOpacitySafe(palette.primary, 0.72 * opacity),
     );
-  }
-
-  @override
-  bool shouldRepaint(covariant _PortalAndMascotPainter oldDelegate) {
-    return oldDelegate.ambientT != ambientT ||
-        oldDelegate.walkT != walkT ||
-        oldDelegate.isTransitioning != isTransitioning ||
-        oldDelegate.palette.name != palette.name ||
-        oldDelegate.mascotId != mascotId;
   }
 }

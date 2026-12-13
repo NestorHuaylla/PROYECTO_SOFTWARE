@@ -89,11 +89,7 @@ class KadirProgressScreen extends StatefulWidget {
     this.currentXp = 380,
     this.maxXp = 500,
     this.streakDays = 3,
-    this.areaProgress = const {
-      KadirAreaId.logicoMatematico: 64,
-      KadirAreaId.comprensionLectora: 72,
-      KadirAreaId.ciencias: 58,
-    },
+    this.areaProgress = const {},
     this.initialReflections = const [],
     this.savedAccordions = const [],
     this.onSaveReflection,
@@ -256,35 +252,35 @@ class _KadirProgressScreenState extends State<KadirProgressScreen> {
         ? _prAlpha(palette.surface, 0.78)
         : _prAlpha(Colors.white, 0.84);
 
-    return Row(
+    return Wrap(
+      spacing: 10,
+      runSpacing: 8,
+      crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        Flexible(
-          child: _ProgressPill(
-            onTap: widget.onBackToHome ?? () => Navigator.maybePop(context),
-            bgColor: pillBg,
-            borderColor: palette.glassBorder,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.arrow_back_rounded, size: 16, color: palette.textMain),
-                const SizedBox(width: 6),
-                Flexible(
-                  child: Text(
-                    'Volver al Inicio',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w700,
-                      color: palette.textMain,
-                    ),
+        _ProgressPill(
+          onTap: widget.onBackToHome ?? () => Navigator.maybePop(context),
+          bgColor: pillBg,
+          borderColor: palette.glassBorder,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.arrow_back_rounded, size: 16, color: palette.textMain),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  'Volver al Inicio',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: palette.textMain,
                   ),
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
-        const SizedBox(width: 10),
         Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -299,7 +295,7 @@ class _KadirProgressScreenState extends State<KadirProgressScreen> {
                       size: 16, color: palette.accent),
                   const SizedBox(width: 5),
                   Text(
-                    '${widget.streakDays} días',
+                    '${widget.streakDays} ${widget.streakDays == 1 ? 'día' : 'días'}',
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w700,
@@ -349,8 +345,9 @@ class _KadirProgressScreenState extends State<KadirProgressScreen> {
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: palette.glassBorder),
       ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
+      child: Wrap(
+        spacing: 4,
+        runSpacing: 4,
         children: [
           _tabItem(
             palette: palette,
@@ -358,7 +355,6 @@ class _KadirProgressScreenState extends State<KadirProgressScreen> {
             active: _activeTab == 0,
             onTap: () => setState(() => _activeTab = 0),
           ),
-          const SizedBox(width: 4),
           _tabItem(
             palette: palette,
             icon: Icons.bookmark_outline_rounded,
@@ -400,12 +396,14 @@ class _KadirProgressScreenState extends State<KadirProgressScreen> {
               ),
               const SizedBox(width: 5),
             ],
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 11.5,
-                fontWeight: FontWeight.w800,
-                color: active ? Colors.white : palette.textMain,
+            Flexible(
+              child: Text(
+                label,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w800,
+                  color: active ? Colors.white : palette.textMain,
+                ),
               ),
             ),
           ],
@@ -448,7 +446,7 @@ class _KadirProgressScreenState extends State<KadirProgressScreen> {
           const SizedBox(height: 16),
 
           ...KadirAreaInfo.all.map((area) {
-            final pct = (widget.areaProgress[area.id] ?? 50).clamp(0, 100);
+            final pct = (widget.areaProgress[area.id] ?? 0).clamp(0, 100);
             final colors = _areaBarColors(widget.paletteMode, area.id);
 
             return Padding(
@@ -516,7 +514,7 @@ class _KadirProgressScreenState extends State<KadirProgressScreen> {
               children: [
                 Expanded(
                   child: Text(
-                    'Racha activa · ${widget.streakDays} días',
+                    'Racha activa · ${widget.streakDays} ${widget.streakDays == 1 ? 'día' : 'días'}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
@@ -749,7 +747,7 @@ class _KadirProgressScreenState extends State<KadirProgressScreen> {
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    'Completa una ruta en Analogía IA y toca “Guardar acordeón” en la Fase 4 para consultar aquí tus fórmulas clave.',
+                    'Termina las clases de Analogías y toca “Guardar acordeón” para consultar aquí el resumen y la regla clave.',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: 12.5,
@@ -779,23 +777,25 @@ class _KadirProgressScreenState extends State<KadirProgressScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Row(
+                          Wrap(
+                            alignment: WrapAlignment.spaceBetween,
+                            spacing: 8,
+                            runSpacing: 4,
                             children: [
-                              Expanded(
-                                child: Text(
-                                  acc.topic,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 13.5,
-                                    fontWeight: FontWeight.w800,
-                                    color: palette.textMain,
-                                  ),
+                              Text(
+                                acc.topic,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: palette.textMain,
                                 ),
                               ),
-                              const SizedBox(width: 8),
                               Text(
                                 acc.universe,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
                                   fontSize: 11,
                                   fontWeight: FontWeight.w800,
@@ -832,8 +832,10 @@ class _KadirProgressScreenState extends State<KadirProgressScreen> {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
+      isScrollControlled: true,
+      useSafeArea: true,
       builder: (_) => SafeArea(
-        child: Padding(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.all(20),
           child: Column(
             mainAxisSize: MainAxisSize.min,

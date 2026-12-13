@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../../../analogies/data/api_tutor.dart';
+import '../../../analogies/presentation/tutor_session.dart';
 import '../../../auth/data/auth_service.dart';
 import '../../../settings/presentation/screens/theme_customization_screen.dart';
 import '../../../welcome/presentation/screens/welcome_screen.dart';
@@ -48,15 +50,30 @@ class _KadirShellScreenState extends State<KadirShellScreen> {
 
   // Estado académico compartido entre las 6 pantallas
   KadirAreaId _selectedArea = KadirAreaId.logicoMatematico;
+  final _lastTopicByArea = <KadirAreaId, String>{};
   String _lastTopicCategory = 'Último tema · Lógico Matemático · Unidad 01';
   String _lastTopicTitle = 'Fracciones y proporciones';
 
-  final Map<KadirAreaId, int> _areaProgress = <KadirAreaId, int>{
-    KadirAreaId.logicoMatematico: 25,
-    KadirAreaId.comprensionLectora: 25,
-    KadirAreaId.ciencias: 25,
+  Map<KadirAreaId, int> get _areaProgress => {
+    for (final area in KadirAreaId.values) area: _percentComplete(area),
   };
 
+  int _percentComplete(KadirAreaId area) {
+    final topics = getKadirSyllabus(area);
+    if (topics.isEmpty) return 0;
+    final done = topics.where((t) => _completedTopicIds.contains(t.id)).length;
+    return (done * 100 / topics.length).round();
+  }
+
+  // Se descarta al salir de la cuenta. Sin URL, la guía funciona sin red.
+  static const _tutorUrl = String.fromEnvironment('KADIR_TUTOR_URL');
+  late final _analogyTutor = _tutorUrl.isEmpty
+      ? null
+      : ApiTutor(
+          endpoint: Uri.tryParse(_tutorUrl) ?? Uri(),
+          accessToken: () => AuthService.accessToken,
+        );
+  final _tutorSessions = <String, TutorSession>{};
   final Set<String> _completedTopicIds = <String>{};
   final List<KadirSavedAccordion> _savedAccordions = <KadirSavedAccordion>[];
   final List<String> _reflections = <String>[];
@@ -160,17 +177,25 @@ class _KadirShellScreenState extends State<KadirShellScreen> {
   void _handleSelectArea(KadirAreaId area) {
     final syllabus = getKadirSyllabus(area);
     final nextTopic = syllabus.firstWhere(
-      (t) => !_completedTopicIds.contains(t.id),
-      orElse: () => syllabus.first,
+      (t) => t.id == _lastTopicByArea[area] && !_completedTopicIds.contains(t.id),
+      orElse: () => syllabus.firstWhere(
+        (t) => !_completedTopicIds.contains(t.id),
+        orElse: () => syllabus.first,
+      ),
     );
 
-    setState(() {
-      _selectedArea = area;
-      _lastTopicCategory =
-          'Último tema · ${_areaLabel(area)} · Unidad ${nextTopic.unitNumber}';
-      _lastTopicTitle = nextTopic.title;
-    });
+    _handleTopicSelected(nextTopic);
     _navigateTo(_KadirSubView.practice);
+  }
+
+  void _handleTopicSelected(KadirSyllabusTopic topic) {
+    setState(() {
+      _selectedArea = topic.area;
+      _lastTopicByArea[topic.area] = topic.id;
+      _lastTopicCategory =
+          'Último tema · ${_areaLabel(topic.area)} · Unidad ${topic.unitNumber}';
+      _lastTopicTitle = topic.title;
+    });
   }
 
   void _handleTopicCompleted(String topicId) {
@@ -184,13 +209,9 @@ class _KadirShellScreenState extends State<KadirShellScreen> {
       }
 
       final syllabus = getKadirSyllabus(_selectedArea);
-      final doneCount =
-          syllabus.where((t) => _completedTopicIds.contains(t.id)).length;
-      final pct = ((doneCount / syllabus.length) * 100).round().clamp(25, 100);
-      _areaProgress[_selectedArea] = pct;
-
       final completedTopic = syllabus.where((t) => t.id == topicId).firstOrNull;
       if (completedTopic != null) {
+        _lastTopicByArea[_selectedArea] = topicId;
         _lastTopicCategory =
             'Completado · ${_areaLabel(_selectedArea)} · Unidad ${completedTopic.unitNumber}';
         _lastTopicTitle = completedTopic.title;
@@ -330,16 +351,18 @@ Widget build(BuildContext context) {
 
       case _KadirSubView.practice:
         return KadirPracticeScreen(
-          key: ValueKey(
-            'kadir_sub_practice_${_selectedArea.name}_$_favoriteUniverse',
-          ),
+          key: ValueKey('kadir_sub_practice_${_selectedArea.name}'),
           area: _selectedArea,
           paletteMode: _paletteMode,
           mascotId: _mascotId,
           userAlias: _userAlias,
           streakDays: _streakDays,
           initialUniverse: _favoriteUniverse,
+          initialTopicId: _lastTopicByArea[_selectedArea],
           initialCompletedTopicIds: _completedTopicIds,
+          analogyTutor: _analogyTutor,
+          tutorSessions: _tutorSessions,
+          onTopicSelected: _handleTopicSelected,
           onTopicCompleted: _handleTopicCompleted,
           onSaveAccordion: _handleSaveAccordion,
           onBackToModes: () => _navigateTo(_KadirSubView.modes),

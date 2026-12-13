@@ -1,0 +1,224 @@
+import 'package:flutter/foundation.dart';
+
+import '../../home/domain/practice.dart';
+import '../data/api_tutor.dart';
+import '../data/local_tutor.dart';
+import '../domain/tutor.dart';
+
+enum TutorStage { difficulty, familiar, plan, lesson, quiz, reviewed, finished }
+
+/// Una conversación por tema, compartida solo mientras el alumno esté en la app.
+class TutorSession extends ChangeNotifier {
+  final KadirSyllabusTopic topic;
+  final AnalogyTutor tutor;
+  final messages = <({bool student, String text})>[];
+
+  TutorSession(this.topic, this.tutor);
+
+  TutorStage stage = TutorStage.difficulty;
+  KadirStudyFocus focus = KadirStudyFocus.desdeCero;
+  String _difficulty = '';
+  StudyRequest? _request;
+  StudyPlan? plan;
+  int lessonIndex = 0;
+  int questionIndex = 0;
+  int solved = 0;
+  bool saved = false;
+  bool busy = false;
+  String? error;
+  Future<void> Function()? _retry;
+
+  bool get local =>
+      tutor is LocalTutor && (tutor as LocalTutor).generateRoute == null;
+  bool get finished => stage == TutorStage.finished;
+  TutorLesson get lesson => plan!.lessons[lessonIndex];
+  TutorQuestion get question => lesson.questions[questionIndex];
+
+  void _say(String text, {bool student = false}) {
+    messages.add((student: student, text: text));
+  }
+
+  void restart() {
+    if (busy) return;
+    stage = TutorStage.difficulty;
+    messages.clear();
+    _request = null;
+    plan = null;
+    _retry = null;
+    error = null;
+    _difficulty = '';
+    focus = KadirStudyFocus.desdeCero;
+    saved = false;
+    lessonIndex = questionIndex = solved = 0;
+    notifyListeners();
+  }
+
+  Future<void> send(String input, {HelpKind kind = HelpKind.duda}) async {
+    final text = input.trim();
+    if (busy || text.isEmpty) return;
+    final lower = text.toLowerCase();
+    if (stage == TutorStage.difficulty) {
+      _difficulty = text;
+      focus = lower.contains('examen')
+          ? KadirStudyFocus.modoExamen
+          : lower.contains('repas')
+          ? KadirStudyFocus.repasoRapido
+          : KadirStudyFocus.desdeCero;
+      _say(text, student: true);
+      _say('¿Qué actividad conoces bien? La usaré para explicarte el tema.');
+      stage = TutorStage.familiar;
+      notifyListeners();
+      return;
+    }
+    if (stage == TutorStage.familiar) {
+      _say(text, student: true);
+      if (local && LocalTutor.referenceFor(text) == null) {
+        _say(
+          'Aún no tengo ejemplos de eso en la guía local. ¿Cuál de estas actividades te resulta más familiar?',
+        );
+        notifyListeners();
+        return;
+      }
+      final request = StudyRequest(
+        topic: topic,
+        difficulty: _difficulty,
+        familiar: text,
+        focus: focus,
+      );
+      await _run(() async {
+        final result = await tutor.createPlan(request);
+        _request = request;
+        plan = result;
+        stage = TutorStage.plan;
+        _say(
+          'Partamos de un ejemplo de ${local ? result.reference.toLowerCase() : result.reference}. '
+          'Al final de cada clase practicaremos juntos.',
+        );
+      });
+      return;
+    }
+    if (stage == TutorStage.quiz) {
+      final choice = question.options.indexWhere(
+        (o) => o.toLowerCase() == lower,
+      );
+      final letter = lower.length == 1 ? lower.codeUnitAt(0) - 97 : -1;
+      if (choice >= 0 || (letter >= 0 && letter < question.options.length)) {
+        choose(choice >= 0 ? choice : letter);
+        return;
+      }
+    } else if (!finished &&
+        const {
+          'sí',
+          'si',
+          'empezar',
+          'siguiente',
+          'practicar',
+          'continuar',
+          'vamos',
+        }.contains(lower)) {
+      advance();
+      return;
+    }
+    // El plan trae una pista y un ejemplo. Consultarlos no consume otra petición.
+    if (kind == HelpKind.ejemplo ||
+        (kind == HelpKind.pista && stage == TutorStage.quiz)) {
+      error = null;
+      _retry = null;
+      _say(text, student: true);
+      _say(kind == HelpKind.ejemplo ? lesson.example : question.hint);
+      notifyListeners();
+      return;
+    }
+    final query = TutorQuery(
+      request: _request!,
+      plan: plan!,
+      lesson: lessonIndex,
+      question: stage == TutorStage.quiz ? questionIndex : null,
+      kind: kind,
+      text: text,
+      recent: messages
+          .skip(messages.length > 4 ? messages.length - 4 : 0)
+          .toList(),
+    );
+    _say(text, student: true);
+    await _run(() async => _say(await tutor.answer(query)));
+  }
+
+  Future<void> _run(Future<void> Function() action) async {
+    busy = true;
+    error = null;
+    _retry = null;
+    notifyListeners();
+    try {
+      await action();
+    } catch (e) {
+      error = switch (e) {
+        TutorApiError() => e.message,
+        FormatException() =>
+          'La respuesta llegó incompleta. Vuelve a intentarlo.',
+        _ => 'No pude conectar con el tutor. Puedes volver a intentarlo.',
+      };
+      _retry = action;
+    } finally {
+      busy = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> retry() async {
+    if (!busy && _retry != null) await _run(_retry!);
+  }
+
+  void advance() {
+    if (busy) return;
+    switch (stage) {
+      case TutorStage.plan:
+      case TutorStage.reviewed:
+        if (stage == TutorStage.reviewed) lessonIndex++;
+        questionIndex = 0;
+        stage = TutorStage.lesson;
+        _say(
+          'Clase ${lessonIndex + 1} · ${lesson.title}\n\n${lesson.explanation}',
+        );
+      case TutorStage.lesson:
+        stage = TutorStage.quiz;
+      default:
+        return;
+    }
+    _retry = null;
+    error = null;
+    notifyListeners();
+  }
+
+  void choose(int index) {
+    if (busy || stage != TutorStage.quiz) return;
+    final q = question;
+    if (index < 0 || index >= q.options.length) return;
+    _retry = null;
+    error = null;
+    if (index != q.correctIndex) {
+      _say(q.options[index], student: true);
+      _say('Intentémoslo de nuevo. ${q.hint}');
+    } else {
+      _say(q.prompt);
+      _say(q.options[index], student: true);
+      solved++;
+      _say('¡Correcto! ${q.feedback}');
+      if (questionIndex + 1 < lesson.questions.length) {
+        questionIndex++;
+      } else {
+        stage = lessonIndex + 1 < plan!.lessons.length
+            ? TutorStage.reviewed
+            : TutorStage.finished;
+      }
+    }
+    notifyListeners();
+  }
+
+  void save(ValueChanged<KadirAnalogyRoute> onSave) {
+    if (!finished || saved) return;
+    onSave(plan!.asAccordion(topic.title));
+    saved = true;
+    notifyListeners();
+  }
+}
