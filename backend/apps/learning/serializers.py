@@ -1,3 +1,5 @@
+from uuid import uuid4
+
 from rest_framework import serializers
 from .tutor_catalog import AREAS, TOPICS
 from .tutor_math import validate_numbers
@@ -37,6 +39,8 @@ class EjercicioSerializer(serializers.ModelSerializer):
 
 
 class MicroleccionListSerializer(serializers.ModelSerializer):
+    ejercicios_ids = serializers.PrimaryKeyRelatedField(source='activos', many=True, read_only=True)
+
     class Meta:
         model = Microleccion
         fields = [
@@ -45,7 +49,7 @@ class MicroleccionListSerializer(serializers.ModelSerializer):
             'titulo',
             'orden_secuencia',
             'tiempo_lectura_estimado_seg',
-            'publicada',
+            'publicada', 'ejercicios_ids',
         ]
 
 
@@ -67,7 +71,8 @@ class MicroleccionDetailSerializer(serializers.ModelSerializer):
         ]
 
     def get_ejercicios(self, obj):
-        qs = Ejercicio.objects.filter(id_microleccion=obj, activo=True)
+        qs = (Ejercicio.objects.filter(id_microleccion=obj, activo=True)
+              .order_by('id_ejercicio').prefetch_related('opcionejercicio_set'))
         return EjercicioSerializer(qs, many=True).data
 
 
@@ -87,6 +92,8 @@ class TemaSerializer(serializers.ModelSerializer):
         ]
 
     def get_total_microlecciones(self, obj):
+        if hasattr(obj, 'publicadas'):
+            return obj.publicadas
         return Microleccion.objects.filter(id_tema=obj, publicada=True).count()
 
 
@@ -201,3 +208,39 @@ class TutorPlanSerializer(serializers.Serializer):
 
 class TutorAnswerSerializer(serializers.Serializer):
     respuesta = TutorText(max_length=1300)
+
+
+class InscripcionRequestSerializer(serializers.Serializer):
+    id_tema = serializers.IntegerField(min_value=1, max_value=2147483647)
+
+
+class RespuestaSerializer(serializers.Serializer):
+    id_ejercicio = serializers.IntegerField(min_value=1, max_value=2147483647)
+    respuesta_enviada = serializers.CharField(max_length=255)
+    # Los clientes anteriores podían omitirlo. Flutter reutiliza la misma clave al reintentar.
+    client_request_uuid = serializers.UUIDField(default=uuid4)
+    tiempo_resolucion_seg = serializers.IntegerField(min_value=0, max_value=2147483647, required=False)
+
+
+class PreferenciaSerializer(serializers.Serializer):
+    referencia = TutorText(max_length=500)
+    es_videojuego = serializers.BooleanField()
+    videojuego_rawg_id = serializers.IntegerField(min_value=1, max_value=2147483647, required=False)
+    videojuego_anio = serializers.IntegerField(min_value=1, max_value=9999, required=False)
+
+    def validate(self, attrs):
+        if not attrs['es_videojuego'] and (len(attrs['referencia']) > 255 or
+                'videojuego_rawg_id' in attrs or 'videojuego_anio' in attrs):
+            raise serializers.ValidationError('La referencia no corresponde a un juego.')
+        return attrs
+
+
+class MarcadorSerializer(serializers.Serializer):
+    tema_id = serializers.ChoiceField(choices=list(TOPICS))
+    plan_id = serializers.UUIDField(required=False)
+    referencia = TutorText(max_length=600)
+    videojuego_rawg_id = serializers.IntegerField(min_value=1, max_value=2147483647, required=False)
+    enfoque = serializers.ChoiceField(choices=['desdeCero', 'repasoRapido', 'modoExamen'])
+    clase_actual = serializers.IntegerField(min_value=1, max_value=6)
+    pregunta_actual = serializers.IntegerField(min_value=1, max_value=3, allow_null=True)
+    completado = serializers.BooleanField()

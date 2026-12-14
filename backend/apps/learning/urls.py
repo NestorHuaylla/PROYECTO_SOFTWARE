@@ -2,6 +2,9 @@ from django.urls import path
 from .views import (
     GameSearchView,
     TemaListView,
+    PreferenciaView,
+    ProgresoView,
+    MarcadorView,
     MicroleccionesPorTemaView,
     MicroleccionDetailView,
     MisInscripcionesView,
@@ -10,6 +13,10 @@ from .views import (
 )
 
 urlpatterns = [
+    path('progreso/', ProgresoView.as_view(), name='learning_progreso'),
+    path('preferencia/', PreferenciaView.as_view(), name='learning_preferencia'),
+    path('analogias/', MarcadorView.as_view(http_method_names=['put']), name='learning_marcador'),
+    path('analogias/<uuid:plan_id>/', MarcadorView.as_view(http_method_names=['get']), name='learning_plan'),
     path('videojuegos/', GameSearchView.as_view(), name='learning_games'),
     path('tutor/', TutorView.as_view(), name='learning_tutor'),
     path('temas/', TemaListView.as_view(), name='learning_temas'),

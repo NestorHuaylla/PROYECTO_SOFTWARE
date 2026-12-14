@@ -159,3 +159,24 @@ class IntentoEjercicio(models.Model):
     class Meta:
         managed = False
         db_table = 'intento_ejercicio'
+
+class ProgresoAnalogia(models.Model):
+    """Un marcador por alumno y tema, sin guardar el historial del chat."""
+    id_progreso = models.AutoField(primary_key=True)
+    perfil = models.ForeignKey('users.PerfilEstudiante', models.CASCADE, db_column='id_perfil')
+    tema = models.ForeignKey(Tema, models.DO_NOTHING, to_field='codigo_tema', db_column='codigo_tema')
+    plan_id = models.UUIDField()
+    referencia = models.CharField(max_length=600)
+    videojuego_rawg_id = models.IntegerField(null=True)
+    enfoque = models.CharField(max_length=20)
+    resumen = models.CharField(max_length=700)
+    clase_actual = models.SmallIntegerField()
+    total_clases = models.SmallIntegerField()
+    pregunta_actual = models.SmallIntegerField(null=True)
+    completado = models.BooleanField(default=False)
+    fecha_actualizacion = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        managed = False
+        db_table = 'progreso_analogia'
+        unique_together = [('perfil', 'tema')]

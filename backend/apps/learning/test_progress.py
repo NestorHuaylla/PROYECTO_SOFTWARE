@@ -1,0 +1,190 @@
+"""Pruebas del flujo REST con esquema aislado en memoria (DB_NAME vacío)."""
+from datetime import timedelta
+from io import StringIO
+from unittest import skipUnless
+from unittest.mock import patch
+from uuid import uuid4
+
+from django.core.management import call_command
+from django.db import connection
+from django.forms import inlineformset_factory
+from django.test import TransactionTestCase
+from django.utils import timezone
+from rest_framework.test import APIClient
+
+from apps.gamification.models import ActividadDiariaRacha, ReglaNivel
+from apps.users.models import Usuario, PerfilEstudiante, ZonaLogica
+from apps.users.serializers import UsuarioPerfilSerializer
+from .admin import OpcionesFormSet
+from .models import (Tema, Microleccion, Ejercicio, OpcionEjercicio, IntentoEjercicio,
+                     InscripcionTema, ProgresoAnalogia)
+from .tutor_catalog import TOPICS
+
+
+@skipUnless(connection.vendor == 'sqlite', 'Ejecutar con DB_NAME vacío en memoria.')
+class ProgresoTests(TransactionTestCase):
+    databases = {'default'} if connection.vendor == 'sqlite' else set()
+    models = (Usuario, ZonaLogica, ReglaNivel, PerfilEstudiante, ActividadDiariaRacha, Tema, Microleccion,
+              Ejercicio, OpcionEjercicio, IntentoEjercicio, InscripcionTema, ProgresoAnalogia)
+    root = '/api/learning/'
+
+    def setUp(self):
+        super().setUp()
+        with connection.schema_editor() as schema:
+            for model in self.models:
+                schema.create_model(model)
+        self.addCleanup(self.drop_schema)
+        self.user = Usuario.objects.create(alias='Luz')
+        self.user.is_authenticated = True
+        self.profile = PerfilEstudiante.objects.create(id_usuario=self.user)
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.user)
+        self.topic = Tema.objects.create(codigo_tema='lm-01', nombre=TOPICS['lm-01'][0])
+        self.lesson = Microleccion.objects.create(id_tema=self.topic, titulo='Partes de un todo')
+        self.exercise = Ejercicio.objects.create(
+            id_microleccion=self.lesson, enunciado='¿La mitad de doce?', solucion_correcta='6',
+            explicacion_retroalimentacion='Divide 12 entre 2.',
+        )
+        self.answer = {'id_ejercicio': self.exercise.pk, 'respuesta_enviada': '6',
+                       'client_request_uuid': str(uuid4())}
+
+    def drop_schema(self):
+        with connection.schema_editor() as schema:
+            for model in reversed(self.models):
+                schema.delete_model(model)
+
+    def submit(self, **changes):
+        return self.client.post(self.root + 'ejercicios/responder/', {**self.answer, **changes}, format='json')
+
+    def test_reenvio_y_aislamiento(self):
+        self.assertEqual(self.submit(respuesta_enviada=' ').status_code, 400)
+        self.assertEqual(self.submit(client_request_uuid='incorrecto').status_code, 400)
+        initial = self.submit()
+        self.assertEqual(initial.status_code, 201)
+        self.assertTrue(initial.data['es_correcta'])
+        self.assertEqual(initial.data['inscripcion']['resueltos'], [self.exercise.pk])
+        replay = self.submit()
+        self.assertEqual(replay.status_code, 200)
+        self.assertEqual(replay.data['retroalimentacion'], initial.data['retroalimentacion'])
+        self.assertEqual(self.submit(respuesta_enviada='3').status_code, 409)
+        other = Usuario.objects.create(alias='Ana')
+        other.is_authenticated = True
+        PerfilEstudiante.objects.create(id_usuario=other)
+        self.client.force_authenticate(user=other)
+        self.assertEqual(self.submit().status_code, 409)
+        self.assertEqual(self.client.get(self.root + 'progreso/').data['inscripciones'], [])
+        self.assertEqual(IntentoEjercicio.objects.count(), 1)
+        self.client.force_authenticate(user=self.user)
+        progress = self.client.get(self.root + 'progreso/').data
+        self.assertEqual(progress['temas'][0]['total_microlecciones'], 1)
+        self.assertTrue(progress['inscripciones'][0]['completado'])
+
+    def test_publicacion_y_opciones(self):
+        path = self.root + f'temas/{self.topic.pk}/microlecciones/'
+        for letra in ['A', 'B']:
+            OpcionEjercicio.objects.create(id_ejercicio=self.exercise, codigo_opcion=letra,
+                                          texto_opcion=letra, es_correcta=letra == 'B')
+        self.assertEqual(self.client.get(path).data[0]['ejercicios_ids'], [self.exercise.pk])
+        self.assertEqual(self.submit().status_code, 400)
+        self.assertFalse(self.submit(respuesta_enviada='a').data['es_correcta'])
+        result = self.submit(respuesta_enviada='B', client_request_uuid=str(uuid4()))
+        self.assertTrue(result.data['inscripcion']['completado'])
+        self.lesson.publicada = False
+        self.lesson.save()
+        self.assertEqual(self.client.get(path).data, [])
+        self.assertEqual(self.submit().status_code, 404)
+        self.assertFalse(self.client.get(self.root+'inscripciones/').data[0]['completado'])
+        self.topic.activo = False
+        self.topic.save()
+        self.assertEqual(self.client.get(self.root+'temas/').data, [])
+
+    def test_inscripcion_y_contenido_sin_soluciones_publicas(self):
+        path = self.root + 'inscripciones/'
+        for estado in [201, 200]:
+            result = self.client.post(path, {'id_tema': str(self.topic.pk)})
+            self.assertEqual(result.status_code, estado)
+            self.assertEqual(result.data['ejercicios_totales_tema'], 1)
+        path = self.root + f'microlecciones/{self.lesson.pk}/'
+        content = self.client.get(path).data
+        self.assertEqual(len(content['ejercicios']), 1)
+        self.assertNotIn('solucion_correcta', content['ejercicios'][0])
+        self.exercise.activo = False
+        self.exercise.save()
+        self.assertEqual(self.client.get(path).data['ejercicios'], [])
+        self.assertEqual(self.submit().status_code, 404)
+
+    def test_admin_exige_solucion_y_retroalimentacion(self):
+        forms = inlineformset_factory(Ejercicio, OpcionEjercicio, formset=OpcionesFormSet,
+                                      fields=['codigo_opcion', 'texto_opcion', 'es_correcta'])
+        data = {'op-TOTAL_FORMS': 0, 'op-INITIAL_FORMS': 0}
+        self.assertTrue(forms(data, prefix='op', instance=self.exercise).is_valid())
+        self.exercise.solucion_correcta = ''
+        self.assertFalse(forms(data, prefix='op', instance=self.exercise).is_valid())
+        self.exercise.solucion_correcta = '6'
+        self.exercise.explicacion_retroalimentacion = ''
+        self.assertFalse(forms(data, prefix='op', instance=self.exercise).is_valid())
+
+    @patch('apps.learning.tutor_service.cached_plan')
+    def test_plan_remoto_caducado_conserva_resumen(self, cached):
+        plan_id = uuid4()
+        cached.return_value = {
+            'plan': {'referencia': 'Fútbol', 'resumen': 'Partes iguales', 'clases': [{'preguntas': [{}]}]},
+            'material': {'tema_id': 'lm-01', 'enfoque': 'desdeCero'},
+        }
+        path = self.root + 'analogias/'
+        data = {'plan_id': str(plan_id), 'tema_id': 'lm-01', 'referencia': 'Fútbol',
+                'enfoque': 'desdeCero', 'clase_actual': 1, 'pregunta_actual': 1, 'completado': False}
+        self.assertEqual(self.client.put(path, data, format='json').status_code, 204)
+        cached.assert_called_with(self.user.pk, plan_id)
+        self.assertEqual(self.client.get(f'{path}{plan_id}/').status_code, 200)
+        cached.return_value = None
+        self.assertEqual(self.client.get(f'{path}{plan_id}/').status_code, 404)
+        progress = self.client.get(self.root + 'progreso/').data['analogias']
+        self.assertEqual(progress[0]['resumen'], 'Partes iguales')
+
+    def test_marcador_y_preferencia_sin_premios(self):
+        data = {'tema_id': 'lm-01', 'referencia': 'DOOM (2016)', 'videojuego_rawg_id': 43,
+                'enfoque': 'desdeCero', 'clase_actual': 2, 'pregunta_actual': 1, 'completado': False}
+        path = self.root + 'analogias/'
+        self.assertEqual(self.client.put(path, {**data, 'clase_actual': 4}, format='json').status_code, 400)
+        self.assertEqual(self.client.put(path, data, format='json').status_code, 204)
+        data.update(completado=True, pregunta_actual=None)
+        self.assertEqual(self.client.put(path, data, format='json').status_code, 204)
+        self.assertEqual(ProgresoAnalogia.objects.count(), 1)
+        snapshot = self.client.get(self.root + 'progreso/').data
+        self.assertTrue(snapshot['analogias'][0]['local'])
+        self.assertTrue(snapshot['analogias'][0]['completado'])
+        self.assertEqual(snapshot['inscripciones'], [])
+        pref = {'es_videojuego': True, 'referencia': 'DOOM', 'videojuego_anio': 2016, 'videojuego_rawg_id': 43}
+        self.assertEqual(self.client.put(self.root + 'preferencia/', pref, format='json').status_code, 204)
+        self.profile.refresh_from_db()
+        self.assertEqual(self.profile.videojuego_rawg_id, 43)
+        self.assertEqual(self.profile.puntos_totales, 0)
+        self.profile.racha_actual_dias = 5
+        self.profile.ultima_fecha_racha_lima = timezone.localdate() - timedelta(days=2)
+        self.profile.save()
+        hoy = timezone.localdate()
+        ActividadDiariaRacha.objects.create(id_perfil=self.profile, fecha_lima=hoy)
+        profile = UsuarioPerfilSerializer(self.user).data['perfil']
+        self.assertEqual(profile['racha_actual_dias'], 0)
+        self.assertEqual(profile['dias_activos'], [hoy.isoweekday()])
+
+    def test_borradores_no_sobrescriben_contenido(self):
+        for code, (name, _) in TOPICS.items():
+            if code != 'lm-01':
+                Tema.objects.create(codigo_tema=code, nombre=name)
+        for _ in range(2):
+            call_command('preparar_aprendizaje', aplicar=True, stdout=StringIO())
+        self.assertEqual(Microleccion.objects.count(), len(TOPICS))
+        self.assertEqual(Ejercicio.objects.filter(activo=False).count(), len(TOPICS) - 1)
+        self.assertEqual(Microleccion.objects.get(publicada=True).pk, self.lesson.pk)
+
+    def test_publicar_solo_temas_nuevos_y_evaluar_el_banco(self):
+        tema = Tema.objects.create(codigo_tema='lm-02', nombre=TOPICS['lm-02'][0])
+        call_command('preparar_aprendizaje', stdout=StringIO())
+        self.assertFalse(Microleccion.objects.filter(id_tema=tema).exists())
+        call_command('preparar_aprendizaje', aplicar=True, publicar=True, stdout=StringIO())
+        clase = Microleccion.objects.get(id_tema=tema, publicada=True)
+        ejercicio = Ejercicio.objects.get(id_microleccion=clase, activo=True)
+        self.assertEqual(self.submit(id_ejercicio=ejercicio.pk, respuesta_enviada='C').data['es_correcta'], True)
+        self.assertEqual(Microleccion.objects.get(id_tema=self.topic).pk, self.lesson.pk)

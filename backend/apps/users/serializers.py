@@ -1,3 +1,8 @@
+from datetime import timedelta
+from zoneinfo import ZoneInfo
+
+from django.utils import timezone
+from apps.gamification.models import ActividadDiariaRacha, ReglaNivel
 from rest_framework import serializers
 
 from .models import PerfilEstudiante, Usuario
@@ -119,10 +124,26 @@ class UsuarioPerfilSerializer(serializers.ModelSerializer):
 
         nivel = perfil.nivel_actual
         zona = perfil.id_zona
+        hoy = timezone.localdate(timezone=ZoneInfo('America/Lima'))
+        ultima = perfil.ultima_fecha_racha_lima
+        lunes = hoy - timedelta(days=hoy.weekday())
+        actividad = ActividadDiariaRacha.objects.filter(
+            id_perfil=perfil, fecha_lima__range=(lunes, hoy),
+        ).values_list('fecha_lima', flat=True)
+        racha = perfil.racha_actual_dias if ultima and ultima >= hoy - timedelta(days=1) else 0
+        siguiente = ReglaNivel.objects.filter(
+            puntos_minimos_requeridos__gt=perfil.puntos_totales or 0,
+        ).order_by('puntos_minimos_requeridos').values_list('puntos_minimos_requeridos', flat=True).first()
         return {
             'id_perfil': perfil.id_perfil,
             'puntos_totales': perfil.puntos_totales or 0,
-            'racha_actual_dias': perfil.racha_actual_dias or 0,
+            'racha_actual_dias': racha or 0,
+            'siguiente_nivel_xp': siguiente,
+            'dias_activos': sorted(d.isoweekday() for d in actividad),
+            'dia_actual': hoy.isoweekday(),
+            'videojuego_nombre': perfil.videojuego_nombre,
+            'videojuego_rawg_id': perfil.videojuego_rawg_id,
+            'videojuego_anio': perfil.videojuego_anio,
             'racha_maxima_dias': perfil.racha_maxima_dias or 0,
             'ultima_fecha_racha_lima': perfil.ultima_fecha_racha_lima,
             'grado_escolar': perfil.grado_escolar,

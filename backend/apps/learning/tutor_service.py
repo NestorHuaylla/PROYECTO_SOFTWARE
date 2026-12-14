@@ -30,6 +30,15 @@ def _plan_key(user_id, plan_id):
     return f'tutor:plan:{user_id}:{plan_id}'
 
 
+def cached_plan(user_id, plan_id):
+    cache = caches[settings.TUTOR_CACHE_ALIAS]
+    key = _plan_key(user_id, plan_id)
+    record = cache.get(key)
+    if record:
+        cache.touch(key, timeout=settings.TUTOR_PLAN_TTL)
+    return record
+
+
 def create_plan(user_id, request):
     cache = caches[settings.TUTOR_CACHE_ALIAS]
     # Una reconexión no debe generar dos planes facturables para la misma solicitud.
