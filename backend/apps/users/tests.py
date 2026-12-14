@@ -1,0 +1,82 @@
+from unittest import skipUnless
+
+from django.contrib.auth.hashers import check_password
+from django.db import connection
+from django.test import TransactionTestCase
+from rest_framework.test import APIClient
+
+from apps.gamification.models import ActividadDiariaRacha, ReglaNivel
+from .models import PerfilEstudiante, Usuario, ZonaLogica
+
+
+@skipUnless(connection.vendor == 'sqlite', 'Ejecutar con DB_NAME vacío.')
+class SesionTests(TransactionTestCase):
+    databases = {'default'} if connection.vendor == 'sqlite' else set()
+    modelos = (Usuario, ZonaLogica, ReglaNivel, PerfilEstudiante, ActividadDiariaRacha)
+
+    def setUp(self):
+        with connection.schema_editor() as editor:
+            for modelo in self.modelos:
+                editor.create_model(modelo)
+        self.addCleanup(self.limpiar)
+        self.client = APIClient()
+        self.datos = dict(alias='Luna', identificador='@luna', es_identificador_manual=True,
+                          password='ejemplo-temporal')
+        alta = self.post('register', self.datos)
+        self.assertEqual(alta.status_code, 201)
+        self.tokens = alta.data['tokens']
+
+    def limpiar(self):
+        with connection.schema_editor() as editor:
+            for modelo in reversed(self.modelos):
+                editor.delete_model(modelo)
+
+    def post(self, accion, datos):
+        return self.client.post(f'/api/auth/{accion}/', datos, format='json')
+
+    def usar(self, access):
+        self.client.credentials(HTTP_AUTHORIZATION='Bearer ' + access)
+
+    def test_registro_y_login(self):
+        usuario = Usuario.objects.get()
+        self.assertTrue(check_password(self.datos['password'], usuario.password_hash))
+        self.assertEqual(self.post('register', dict(self.datos, alias='Sol')).status_code, 400)
+        self.assertEqual(self.post('register', dict(self.datos, alias='')).status_code, 400)
+        self.assertEqual(self.post('login', dict(self.datos, password='otra')).status_code, 401)
+        self.assertEqual(self.post('login', self.datos).status_code, 200)
+
+    def test_cierre_revoca_ambos_tokens_y_respeta_otro_dispositivo(self):
+        otro = self.post('login', self.datos).data['tokens']
+        refresh = {'refresh': self.tokens['refresh']}
+        nuevo = self.post('refresh', refresh).data['access']
+        self.usar(self.tokens['access'])
+        self.assertEqual(self.client.get('/api/users/me/').status_code, 200)
+        self.assertEqual(self.post('logout', {}).status_code, 204)
+        for token in [self.tokens['access'], nuevo]:
+            self.usar(token)
+            self.assertEqual(self.client.get('/api/users/me/').status_code, 401)
+        self.client.credentials()
+        self.assertEqual(self.post('refresh', refresh).status_code, 401)
+        self.usar(otro['access'])
+        self.assertEqual(self.client.get('/api/users/me/').status_code, 200)
+
+    def test_cierre_con_refresh_es_idempotente(self):
+        self.assertEqual(self.post('logout', {'refresh': 'invalido'}).status_code, 401)
+        for _ in range(2):
+            self.assertEqual(self.post('logout', {'refresh': self.tokens['refresh']}).status_code, 204)
+        self.usar(self.tokens['access'])
+        self.assertEqual(self.client.get('/api/users/me/').status_code, 401)
+
+    def test_perfil_y_permisos(self):
+        self.assertEqual(self.client.post('/api/exercises/submit/', {}).status_code, 401)
+        zona = ZonaLogica.objects.create(nombre_zona='Norte')
+        PerfilEstudiante.objects.update(puntos_totales=42, id_zona=zona)
+        self.usar(self.tokens['access'])
+        datos = self.client.get('/api/users/me/').data
+        self.assertEqual(datos['perfil']['puntos_totales'], 42)
+        self.assertEqual(datos['perfil']['zona']['nombre_zona'], 'Norte')
+        self.assertNotIn('password_hash', datos)
+        self.assertEqual(self.client.get('/admin/learning/tema/').status_code, 302)
+        Usuario.objects.update(rol='DOCENTE')
+        for ruta in ['users/me/', 'learning/progreso/', 'arena/inicio/']:
+            self.assertEqual(self.client.get('/api/' + ruta).status_code, 403)

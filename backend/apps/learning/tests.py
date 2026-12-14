@@ -85,6 +85,7 @@ class TutorTests(SimpleTestCase):
         with (
             patch('rest_framework_simplejwt.state.token_backend', signing),
             patch('apps.users.authentication.Usuario.objects.get', return_value=self.user),
+            patch('apps.users.authentication.sesion_activa', return_value=True),
         ):
             token = AccessToken.for_user(self.user)
             self.client.credentials(HTTP_AUTHORIZATION=f'Bearer {token}')

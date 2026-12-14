@@ -1,9 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'features/auth/data/auth_service.dart';
+import 'features/auth/data/pilot_tls_stub.dart'
+    if (dart.library.io) 'features/auth/data/pilot_tls.dart';
 import 'features/splash/presentation/screens/splash_screen.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  configurePilotTls(AuthService.baseUrl);
   SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
   SystemChrome.setSystemUIOverlayStyle(
     const SystemUiOverlayStyle(

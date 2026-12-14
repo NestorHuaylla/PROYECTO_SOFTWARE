@@ -7,11 +7,12 @@ import urllib.request
 
 from django.conf import settings
 from django.contrib.auth.hashers import check_password, make_password
+from django.contrib.sessions.backends.db import SessionStore
 from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.utils import timezone
 from rest_framework import status
-from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.exceptions import TokenError
@@ -20,6 +21,7 @@ from rest_framework_simplejwt.tokens import RefreshToken
 
 from apps.gamification.models import ReglaNivel
 
+from .authentication import EsEstudiante, sesion_activa
 from .models import PerfilEstudiante, Usuario
 from .serializers import (
     GoogleAuthSerializer,
@@ -33,6 +35,12 @@ from .serializers import (
 def generar_tokens(usuario):
     """Genera el par de tokens JWT (access + refresh) para un Usuario de KADIR."""
     refresh = RefreshToken.for_user(usuario)
+    # Un identificador por dispositivo compartido por los dos JWT. No guardamos los tokens.
+    sesion = SessionStore()
+    sesion['estudiante'] = usuario.pk
+    sesion.set_expiry(int(api_settings.REFRESH_TOKEN_LIFETIME.total_seconds()))
+    sesion.create()
+    refresh['sid'] = sesion.session_key
     return {
         'access': str(refresh.access_token),
         'refresh': str(refresh),
@@ -337,19 +345,42 @@ class RefreshView(APIView):
             .exclude(esta_activo=False)
             .exists()
         )
-        if not existe:
+        if not existe or not sesion_activa(refresh):
             return Response(
-                {'error': 'Usuario no encontrado o desactivado.'},
+                {'error': 'La sesión terminó. Vuelve a iniciar sesión.'},
                 status=status.HTTP_401_UNAUTHORIZED,
             )
 
         return Response({'access': str(refresh.access_token)}, status=status.HTTP_200_OK)
 
 
+class LogoutView(APIView):
+    """Permite cerrar con el token de renovación incluso si el acceso ya expiró."""
+
+    def post(self, request):
+        if request.auth is not None:
+            token = request.auth
+        else:
+            serializer = RefreshSerializer(data=request.data)
+            serializer.is_valid(raise_exception=True)
+            try:
+                token = RefreshToken(serializer.validated_data['refresh'])
+            except TokenError:
+                return Response(status=401)
+        sid = token.get('sid')
+        if not sid:
+            return Response(status=401)
+        SessionStore(session_key=sid).delete()
+        from apps.arena.consumers import desconectar_sesion
+        desconectar_sesion(sid)
+        return Response(status=204)
+
+
 class MeView(APIView):
     """GET /api/users/me/ -> datos del usuario autenticado (Home y Perfil)."""
 
-    permission_classes = [IsAuthenticated]
+    permission_classes = [EsEstudiante]
 
     def get(self, request):
-        return Response(UsuarioPerfilSerializer(request.user).data)
+        return Response(UsuarioPerfilSerializer(request.user).data,
+                        headers={'Cache-Control': 'private, no-store'})

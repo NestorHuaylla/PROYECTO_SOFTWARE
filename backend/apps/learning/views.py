@@ -8,12 +8,13 @@ from django.utils.cache import patch_cache_control
 from rest_framework import generics
 from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.parsers import JSONParser
-from rest_framework.permissions import IsAuthenticated, AllowAny
+from rest_framework.permissions import AllowAny
 from rest_framework.renderers import JSONRenderer
 from rest_framework.response import Response
 from rest_framework.throttling import UserRateThrottle
 from rest_framework.views import APIView
 
+from apps.users.authentication import EsEstudiante
 from apps.users.models import PerfilEstudiante
 from . import tutor_service
 from .tutor_catalog import TOPICS
@@ -80,7 +81,7 @@ class GameSearchThrottle(TutorRateThrottle):
 
 
 class GameSearchView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [EsEstudiante]
     throttle_classes = [GameSearchThrottle]
     renderer_classes = [JSONRenderer]
 
@@ -97,7 +98,7 @@ class GameSearchView(APIView):
 
 class TutorView(APIView):
     """POST /api/learning/tutor/ con las acciones plan y consulta de Flutter."""
-    permission_classes = [IsAuthenticated]
+    permission_classes = [EsEstudiante]
     throttle_classes = [TutorRateThrottle]
     parser_classes = [JSONParser]
     renderer_classes = [JSONRenderer]
@@ -190,7 +191,7 @@ def _registrar(perfil, tema):
 
 
 class MisInscripcionesView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [EsEstudiante]
 
     def get(self, request):
         return Response(_inscripciones(_perfil(request.user)))
@@ -211,7 +212,7 @@ def _evaluar(ejercicio, respuesta):
     opciones = list(OpcionEjercicio.objects.filter(id_ejercicio=ejercicio))
     if opciones:
         codigos = {o.codigo_opcion.strip().casefold(): o.es_correcta for o in opciones
-                   if o.codigo_opcion and o.texto_opcion.strip()}
+                   if o.codigo_opcion and (o.texto_opcion or '').strip()}
         if len(codigos) < 2 or len(codigos) != len(opciones) or sum(v is True for v in codigos.values()) != 1:
             raise ValidationError('El ejercicio aún no tiene opciones válidas.')
         if respuesta.casefold() not in codigos:
@@ -224,7 +225,7 @@ def _evaluar(ejercicio, respuesta):
 
 
 class ResponderEjercicioView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [EsEstudiante]
 
     @transaction.atomic
     def post(self, request):
@@ -270,7 +271,7 @@ class ResponderEjercicioView(APIView):
 
 
 class PreferenciaView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [EsEstudiante]
 
     def put(self, request):
         serializer = PreferenciaSerializer(data=request.data)
@@ -292,7 +293,7 @@ def _plan_local(perfil, codigo):
 
 
 class ProgresoView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [EsEstudiante]
 
     def get(self, request):
         perfil = _perfil(request.user)
@@ -318,7 +319,7 @@ class ProgresoView(APIView):
 
 class MarcadorView(APIView):
     """El marcador sirve para reanudar el estudio. Nunca concede puntos."""
-    permission_classes = [IsAuthenticated]
+    permission_classes = [EsEstudiante]
 
     def get(self, request, plan_id):
         record = tutor_service.cached_plan(request.user.pk, plan_id)

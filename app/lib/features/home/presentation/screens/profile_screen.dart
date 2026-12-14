@@ -63,7 +63,9 @@ class KadirProfileScreen extends StatefulWidget {
   final GameChoice? initialGame;
   final String userAlias;
   final String userIdentifier;
+  final String? zoneName;
   final int userLevel;
+  final int totalPoints;
   final int streakDays;
 
   final ValueChanged<KadirMascotId>? onChangeMascot;
@@ -82,8 +84,10 @@ class KadirProfileScreen extends StatefulWidget {
     this.initialUniverse = 'Minecraft',
     this.initialGame,
     this.userAlias = 'Estudiante Kadir',
+    this.zoneName,
     this.userIdentifier = '@explorador2026',
     this.userLevel = 4,
+    this.totalPoints = 0,
     this.streakDays = 3,
     this.onChangeMascot,
     this.onChangeUniverse,
@@ -549,6 +553,17 @@ class _KadirProfileScreenState extends State<KadirProfileScreen> {
                     fontWeight: FontWeight.w600,
                     color: palette.textMuted,
                   ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  '${widget.totalPoints} XP',
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: palette.primary),
+                ),
+                Text(
+                  widget.zoneName == null ? 'Elige tu zona en Arena' : 'Zona · ${widget.zoneName}',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 11, color: palette.textMuted),
                 ),
               ],
             ),

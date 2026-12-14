@@ -9,6 +9,7 @@ venv/
 # Secretos y variables de entorno (NUNCA subir a GitHub)
 .env
 backend/.env
+backend/staticfiles/
 
 # Flutter / Android (respaldo raíz)
 app/build/

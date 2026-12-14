@@ -148,6 +148,7 @@ class KadirHomeScreen extends StatefulWidget {
 
   final VoidCallback? onContinueLastTopic;
   final VoidCallback? onOpenModes;
+  final VoidCallback? onOpenArena;
   final VoidCallback? onOpenProgress;
   final VoidCallback? onOpenProfile;
 
@@ -167,6 +168,7 @@ class KadirHomeScreen extends StatefulWidget {
     this.mascotId = KadirMascotId.lumi,
     this.onContinueLastTopic,
     this.onOpenModes,
+    this.onOpenArena,
     this.onOpenProgress,
     this.onOpenProfile,
   });
@@ -212,6 +214,8 @@ class _KadirHomeScreenState extends State<KadirHomeScreen>
 
     if (target == 'practice') {
       widget.onContinueLastTopic?.call();
+    } else if (target == 'arena') {
+      widget.onOpenArena?.call();
     } else {
       widget.onOpenModes?.call();
     }
@@ -876,6 +880,32 @@ class _KadirHomeScreenState extends State<KadirHomeScreen>
             ),
           ),
         ),
+        if (widget.onOpenArena != null) ...[
+          SizedBox(height: compact ? 8 : 10),
+          Material(
+            color: Colors.transparent,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(20),
+              onTap: isBusy ? null : () => _triggerPortalNavigation('arena'),
+              child: _GlassSurfaceCard(
+                palette: palette,
+                gradientColors: palette.secondaryBtnGradient,
+                borderRadius: 20,
+                highlightBorder: _activeTransitionTarget == 'arena',
+                padding: EdgeInsets.symmetric(horizontal: 18, vertical: compact ? 13 : 15),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(Icons.emoji_events_outlined, color: palette.accent, size: 20),
+                    const SizedBox(width: 10),
+                    Text('Arena', style: TextStyle(color: palette.textMain,
+                        fontWeight: FontWeight.w800, fontSize: 14)),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
       ],
     );
   }

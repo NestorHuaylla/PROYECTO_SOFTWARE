@@ -113,6 +113,18 @@ class ProgresoTests(TransactionTestCase):
         self.assertEqual(self.client.get(path).data['ejercicios'], [])
         self.assertEqual(self.submit().status_code, 404)
 
+    def test_admin_bloquea_alternativas_incompletas(self):
+        forms = inlineformset_factory(Ejercicio, OpcionEjercicio, formset=OpcionesFormSet,
+                                      fields=['codigo_opcion', 'texto_opcion', 'es_correcta'])
+        self.exercise.tipo_ejercicio = 'OPCION_MULTIPLE'
+        data = {'op-TOTAL_FORMS': 0, 'op-INITIAL_FORMS': 0}
+        self.assertFalse(forms(data, prefix='op', instance=self.exercise).is_valid())
+        data.update({'op-TOTAL_FORMS': 2, 'op-0-codigo_opcion': 'A', 'op-0-texto_opcion': 'Uno',
+                     'op-0-es_correcta': 'True', 'op-1-codigo_opcion': 'B', 'op-1-texto_opcion': '  '})
+        self.assertFalse(forms(data, prefix='op', instance=self.exercise).is_valid())
+        data['op-1-texto_opcion'] = 'Dos'
+        self.assertTrue(forms(data, prefix='op', instance=self.exercise).is_valid())
+
     def test_admin_exige_solucion_y_retroalimentacion(self):
         forms = inlineformset_factory(Ejercicio, OpcionEjercicio, formset=OpcionesFormSet,
                                       fields=['codigo_opcion', 'texto_opcion', 'es_correcta'])

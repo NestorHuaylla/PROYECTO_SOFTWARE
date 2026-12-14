@@ -91,7 +91,7 @@ Para iniciar el servidor local de desarrollo con la configuración habitual de K
 
 ## Probar desde Flutter
 
-Sin configuración adicional, la app mantiene su acceso anterior y la guía local. Para sincronizar el aprendizaje, indica la raíz de tu servidor HTTPS terminada en `/api` sin barra final. Sustituye el dominio del ejemplo.
+La versión de piloto usa la configuración HTTPS del [manual de instalación](../README.md), incluido el certificado de la EC2. Para usar otro servidor con un certificado público, indica la raíz HTTPS terminada en `/api` sin barra final. Sustituye el dominio del ejemplo.
 
 ```sh
 flutter run --dart-define=KADIR_API_URL=https://tu-dominio.example/api

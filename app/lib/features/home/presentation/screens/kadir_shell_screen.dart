@@ -9,6 +9,8 @@ import 'package:flutter/services.dart';
 import '../../../analogies/data/api_tutor.dart';
 import '../../../analogies/presentation/tutor_session.dart';
 import '../../../auth/data/auth_service.dart';
+import '../../../arena/data/arena_api.dart';
+import '../../../arena/presentation/arena_screen.dart';
 import '../../../games/domain/game.dart';
 import '../../../settings/presentation/screens/theme_customization_screen.dart';
 import '../../../welcome/presentation/screens/welcome_screen.dart';
@@ -173,6 +175,7 @@ class _KadirShellScreenState extends State<KadirShellScreen> {
   }
 
   // Datos reales hidratados desde PostgreSQL (vía AuthService)
+  String? _zoneName;
   String _userAlias = 'Estudiante Kadir';
   String _userIdentifier = '@estudiante';
   int _userLevel = 1;
@@ -259,6 +262,7 @@ class _KadirShellScreenState extends State<KadirShellScreen> {
 
     final perfil = user['perfil'];
     if (perfil is Map<String, dynamic>) {
+      _zoneName = perfil['zona']?['nombre_zona'] as String?;
       final puntos = perfil['puntos_totales'];
       if (puntos is int) _currentXp = puntos;
 
@@ -449,14 +453,30 @@ class _KadirShellScreenState extends State<KadirShellScreen> {
     );
   }
 
-  void _handleLogout() {
-    AuthService.logout();
+  Future<void> _openArena() async {
+    final api = ArenaApi(
+      token: () => _token == AuthService.accessToken ? _token : null,
+    );
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(builder: (_) => ArenaScreen(api: api, paletteMode: _paletteMode)),
+    );
+    if (mounted) await _refreshProfileFromBackend();
+  }
+
+  Future<void> _handleLogout() async {
+    final messenger = ScaffoldMessenger.of(context);
+    final cierre = AuthService.logout();
     Navigator.of(context).pushAndRemoveUntil(
       MaterialPageRoute(
         builder: (_) => WelcomeScreen(initialPalette: _paletteMode),
       ),
       (route) => false,
     );
+    if (!await cierre && messenger.mounted && AuthService.accessToken == null) {
+      messenger.showSnackBar(const SnackBar(
+        content: Text('Saliste de este dispositivo. El servidor no pudo confirmar el cierre.'),
+      ));
+    }
   }
 
   @override
@@ -507,6 +527,7 @@ class _KadirShellScreenState extends State<KadirShellScreen> {
           lastTopicTitle: _lastTopicTitle,
           onContinueLastTopic: () => _navigateTo(_KadirSubView.practice),
           onOpenModes: () => _navigateTo(_KadirSubView.modes),
+          onOpenArena: _openArena,
           onOpenProgress: () => _navigateTo(_KadirSubView.progress),
           onOpenProfile: () => _navigateTo(_KadirSubView.profile),
         );
@@ -595,6 +616,8 @@ class _KadirShellScreenState extends State<KadirShellScreen> {
           initialGame: _favoriteGame,
           userAlias: _userAlias,
           userIdentifier: _userIdentifier,
+          zoneName: _zoneName,
+          totalPoints: _currentXp,
           userLevel: _userLevel,
           streakDays: _streakDays,
           onChangeMascot: (id) => setState(() => _mascotId = id),

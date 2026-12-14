@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:http/http.dart' as http;
+import 'trusted_endpoint.dart';
 
 class AuthException implements Exception {
   final String message;
@@ -15,7 +16,7 @@ class AuthService {
   /// URL pública de tu backend Django en AWS EC2
   static const String baseUrl = String.fromEnvironment(
     'KADIR_API_URL',
-    defaultValue: 'http://3.18.3.0:8000/api',
+    defaultValue: 'https://3.18.3.0/api',
   );
   static const String tutorUrl = String.fromEnvironment(
     'KADIR_TUTOR_URL',
@@ -33,6 +34,14 @@ class AuthService {
   static String? refreshToken;
   static Map<String, dynamic>? currentUser;
 
+  static Uri _endpoint(String path) {
+    final uri = Uri.tryParse('$baseUrl/$path/');
+    if (uri == null || !trustedEndpoint(uri)) {
+      throw const AuthException('Se necesita una conexión segura con KADIR.');
+    }
+    return uri;
+  }
+
   /// POST /api/auth/register/ -> Crea Usuario + PerfilEstudiante en PostgreSQL
   /// Devuelve el `@identificador` definitivo asignado en base de datos.
   Future<String> register(
@@ -44,7 +53,7 @@ class AuthService {
     try {
       final response = await http
           .post(
-            Uri.parse('$baseUrl/auth/register/'),
+            _endpoint('auth/register'),
             headers: const {'Content-Type': 'application/json'},
             body: jsonEncode({
               'identificador': identifier,
@@ -75,7 +84,7 @@ class AuthService {
     } on AuthException {
       rethrow;
     } catch (_) {
-      throw const AuthException('Sin conexión con el servidor AWS (3.18.3.0:8000).');
+      throw const AuthException('Sin conexión con el servidor de KADIR.');
     }
   }
 
@@ -83,7 +92,7 @@ class AuthService {
   Future<bool> login(String identifier, String password) async {
     final response = await http
         .post(
-          Uri.parse('$baseUrl/auth/login/'),
+          _endpoint('auth/login'),
           headers: const {'Content-Type': 'application/json'},
           body: jsonEncode({
             'identificador': identifier,
@@ -135,7 +144,7 @@ class AuthService {
 
       final response = await http
           .post(
-            Uri.parse('$baseUrl/auth/google/'),
+            _endpoint('auth/google'),
             headers: const {'Content-Type': 'application/json'},
             body: jsonEncode({'id_token': idToken}),
           )
@@ -173,7 +182,7 @@ class AuthService {
 
     final response = await http
         .get(
-          Uri.parse('$baseUrl/users/me/'),
+          _endpoint('users/me'),
           headers: {
             'Content-Type': 'application/json',
             'Authorization': 'Bearer $token',
@@ -188,12 +197,32 @@ class AuthService {
     return null;
   }
 
-  static void logout() {
+  static Future<bool> logout({http.Client? client}) async {
+    final refresh = refreshToken;
+    final access = accessToken;
     accessToken = null;
     refreshToken = null;
     currentUser = null;
     if (_googleInitialized) {
       unawaited(GoogleSignIn.instance.signOut().catchError((_) {}));
+    }
+    if (refresh == null && access == null) return true;
+    final connection = client ?? http.Client();
+    try {
+      final request = http.Request('POST', _endpoint('auth/logout'))
+        ..followRedirects = false
+        ..headers['Content-Type'] = 'application/json'
+        ..body = jsonEncode({'refresh': ?refresh});
+      if (refresh == null) request.headers['Authorization'] = 'Bearer $access';
+      final response = await connection
+          .send(request)
+          .then(http.Response.fromStream)
+          .timeout(const Duration(seconds: 6));
+      return response.statusCode == 204;
+    } catch (_) {
+      return false;
+    } finally {
+      if (client == null) connection.close();
     }
   }
 

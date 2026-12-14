@@ -31,6 +31,10 @@ class OpcionesFormSet(BaseInlineFormSet):
         if opciones:
             if len(opciones) < 2 or not all(claves) or correctas != 1:
                 raise ValidationError('Indica al menos dos opciones con letra y una única respuesta correcta.')
+            if any(not (o.get('texto_opcion') or '').strip() for o in opciones):
+                raise ValidationError('Escribe el texto de todas las alternativas antes de activar el ejercicio.')
+        elif ejercicio.tipo_ejercicio == 'OPCION_MULTIPLE':
+            raise ValidationError('Agrega las alternativas antes de activar una pregunta de opción múltiple.')
         elif not (ejercicio.solucion_correcta or '').strip():
             raise ValidationError('Indica la solución para la respuesta escrita.')
 
@@ -43,7 +47,8 @@ class OpcionEjercicioInline(admin.TabularInline):
 
 @admin.register(Tema)
 class TemaAdmin(admin.ModelAdmin):
-    list_display = ('id_tema', 'codigo_tema', 'nombre', 'area_curricular', 'nivel_dificultad', 'activo')
+    list_display = ('id_tema', 'codigo_tema', 'nombre', 'area_curricular', 'nivel_dificultad',
+                    'revisado_docente', 'activo')
     search_fields = ('nombre', 'codigo_tema', 'area_curricular')
     list_filter = ('activo', 'revisado_docente', 'nivel_dificultad')
 

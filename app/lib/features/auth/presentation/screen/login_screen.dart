@@ -142,7 +142,7 @@ class _KadirLoginScreenState extends State<KadirLoginScreen>
       if (!mounted) return;
       setState(() {
         _isSubmitting = false;
-        _mensajeResultado = 'Sin conexión con el servidor AWS (3.18.3.0:8000).';
+        _mensajeResultado = 'Sin conexión con el servidor de KADIR.';
         _tipoMensaje = _FeedbackType.error;
       });
     }

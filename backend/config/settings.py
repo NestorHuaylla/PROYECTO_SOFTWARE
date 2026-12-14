@@ -1,4 +1,6 @@
 import os
+import secrets
+from datetime import timedelta
 from pathlib import Path
 from dotenv import load_dotenv
 
@@ -26,16 +28,26 @@ if TUTOR_CACHE_URL:
     }
 TUTOR_CACHE_ALIAS = 'tutor' if TUTOR_CACHE_URL else 'default'
 
-SECRET_KEY = os.getenv(
-    'SECRET_KEY',
-    'django-insecure-yh378x8zs7)#woh!1b@72a+2ok9_10lav-ap_^c7riw84%ouso',
-)
+DEBUG = os.getenv('DEBUG', 'False').lower() == 'true'
+SECRET_KEY = os.getenv('SECRET_KEY', '').strip()
+if not os.getenv('DB_NAME') and len(SECRET_KEY) < 32:
+    SECRET_KEY = secrets.token_urlsafe(64)
+if not SECRET_KEY:
+    if not DEBUG and os.getenv('DB_NAME'):
+        raise RuntimeError('Define SECRET_KEY en el entorno de Django.')
+    SECRET_KEY = secrets.token_urlsafe(64)
 
-DEBUG = os.getenv('DEBUG', 'True').lower() == 'true'
+# El proxy debe sustituir X-Forwarded-Proto y ser el único cliente de ASGI.
+if os.getenv('KADIR_HTTPS', '').lower() == 'true':
+    SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+    SECURE_SSL_REDIRECT = True
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+    SECURE_HSTS_SECONDS = 86400
 
 ALLOWED_HOSTS = [
     h.strip()
-    for h in os.getenv('ALLOWED_HOSTS', 'localhost,127.0.0.1,10.0.2.2,*').split(',')
+    for h in os.getenv('ALLOWED_HOSTS', 'localhost,127.0.0.1,10.0.2.2').split(',')
     if h.strip()
 ]
 
@@ -132,10 +144,9 @@ TIME_ZONE = 'America/Lima'
 USE_I18N = True
 USE_TZ = True
 
-STATIC_URL = 'static/'
+STATIC_URL = '/static/'
+STATIC_ROOT = BASE_DIR / 'staticfiles'
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
-
-from datetime import timedelta
 
 REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': (
@@ -153,3 +164,10 @@ GOOGLE_WEB_CLIENT_ID = os.getenv(
     'GOOGLE_WEB_CLIENT_ID',
     '738468547661-a17rnanp485kvqevtrfgnv12rusddi4o.apps.googleusercontent.com',
 ).strip()
+
+# Arena del piloto con un solo proceso ASGI. El estado se conserva en PostgreSQL.
+CHANNEL_LAYERS = {'default': {'BACKEND': 'channels.layers.InMemoryChannelLayer'}}
+try:
+    ARENA_ESPERA_SEG = max(1, int(os.getenv('ARENA_ESPERA_SEG', '30')))
+except ValueError:
+    ARENA_ESPERA_SEG = 30
