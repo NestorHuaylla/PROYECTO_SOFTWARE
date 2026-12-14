@@ -36,6 +36,52 @@ class TutorSession extends ChangeNotifier {
   TutorLesson get lesson => plan!.lessons[lessonIndex];
   TutorQuestion get question => lesson.questions[questionIndex];
 
+  Map<String, dynamic> get bookmark => {
+    'tema_id': topic.id,
+    if (!local) 'plan_id': plan!.id,
+    'referencia': plan!.reference,
+    if (rawgId != null) 'videojuego_rawg_id': rawgId,
+    'enfoque': focus.name,
+    'clase_actual': lessonIndex + (stage == TutorStage.reviewed ? 2 : 1),
+    'pregunta_actual': stage == TutorStage.quiz ? questionIndex + 1 : null,
+    'completado': finished,
+  };
+
+  void restore(
+    StudyRequest request,
+    StudyPlan savedPlan,
+    Map<String, dynamic> mark,
+  ) {
+    final index = (mark['clase_actual'] as int) - 1;
+    final number = mark['pregunta_actual'] as int?;
+    if (index < 0 ||
+        index >= savedPlan.lessons.length ||
+        (number != null &&
+            (number < 1 ||
+                number > savedPlan.lessons[index].questions.length))) {
+      throw const FormatException();
+    }
+    focus = request.focus;
+    _request = request;
+    plan = savedPlan;
+    lessonIndex = index;
+    questionIndex = (number ?? 1) - 1;
+    stage = mark['completado'] == true
+        ? TutorStage.finished
+        : number == null
+        ? TutorStage.lesson
+        : TutorStage.quiz;
+    solved =
+        savedPlan.lessons
+            .take(index)
+            .fold<int>(0, (n, l) => n + l.questions.length) +
+        (finished ? lesson.questions.length : questionIndex);
+    _say('Retomamos el plan con ${savedPlan.reference}.');
+    for (final (i, l) in savedPlan.lessons.take(index + 1).indexed) {
+      _say('Clase ${i + 1} · ${l.title}\n\n${l.explanation}');
+    }
+  }
+
   void _say(String text, {bool student = false}) {
     messages.add((student: student, text: text));
   }

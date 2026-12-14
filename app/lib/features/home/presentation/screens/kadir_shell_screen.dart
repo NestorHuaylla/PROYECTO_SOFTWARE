@@ -1,5 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+
+import '../../data/learning_api.dart';
+
 import 'package:flutter/services.dart';
+
 import '../../../analogies/data/api_tutor.dart';
 import '../../../analogies/presentation/tutor_session.dart';
 import '../../../auth/data/auth_service.dart';
@@ -13,14 +19,7 @@ import 'profile_screen.dart';
 import 'progress_screen.dart';
 import 'skills_screen.dart';
 
-enum _KadirSubView {
-  home,
-  modes,
-  practice,
-  progress,
-  skills,
-  profile,
-}
+enum _KadirSubView { home, modes, practice, progress, skills, profile }
 
 class KadirShellScreen extends StatefulWidget {
   final KadirPaletteMode initialPalette;
@@ -42,6 +41,121 @@ class _KadirShellScreenState extends State<KadirShellScreen> {
   String _favoriteUniverse = 'Minecraft';
   GameChoice? _favoriteGame;
   bool _changedUniverse = false;
+  late final _token = AuthService.accessToken;
+  late final LearningApi? _api = _token == null
+      ? null
+      : LearningApi(
+          accessToken: () => _token == AuthService.accessToken ? _token : null,
+        );
+  Course? _course;
+  String? _syncError;
+  int? _nextLevel;
+  Set<int>? _activeWeekdays;
+  int? _today;
+  int _profileRequest = 0;
+  bool _choosingTopic = false;
+  Future<void> _writes = Future.value();
+
+  void _queueWrite(Future<void> Function() write, String failure) {
+    _writes = _writes.then((_) async {
+      if (_token == null || _token != AuthService.accessToken) return;
+      try {
+        await write();
+      } catch (_) {
+        if (!mounted || _token != AuthService.accessToken) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(failure),
+            action: SnackBarAction(
+              label: 'Reintentar',
+              onPressed: () => _queueWrite(write, failure),
+            ),
+          ),
+        );
+      }
+    });
+  }
+
+  void _watchSession(TutorSession session) {
+    if (_api == null || !_api.configured) return;
+    Map<String, dynamic>? last;
+    session.addListener(() {
+      if (!mounted || session.plan == null) {
+        last = null;
+        return;
+      }
+      final mark = session.bookmark;
+      if (last != null &&
+          mark.length == last!.length &&
+          mark.entries.every((entry) => last![entry.key] == entry.value)) {
+        return;
+      }
+      last = mark;
+      _queueWrite(() async {
+        if (last == mark) await _api.bookmark(mark);
+      }, 'No se guardó el punto de lectura. El plan sigue en esta sesión.');
+    });
+  }
+
+  List<KadirSyllabusTopic> _topics(KadirAreaId area) =>
+      _course == null ? getKadirSyllabus(area) : _course!.byArea[area] ?? [];
+
+  Future<void> _loadCourse() async {
+    final api = _api;
+    if (api == null) return;
+    if (!api.configured) {
+      _syncError = 'Guía local · El avance de práctica no se sincroniza.';
+      return;
+    }
+    try {
+      final course = await api.course();
+      if (!mounted) return;
+      final topics = course.byArea.values.expand((t) => t);
+      final last = topics.where((t) => t.id == course.lastCode).firstOrNull;
+      setState(() {
+        _course = course;
+        _syncError = null;
+        _completedTopicIds
+          ..clear()
+          ..addAll(
+            topics
+                .where((t) => course.enrollment(t.id)?['completado'] == true)
+                .map((t) => t.id),
+          );
+        if (!_choosingTopic &&
+            _currentView == _KadirSubView.home &&
+            topics.isNotEmpty) {
+          _rememberTopic(last ?? topics.first);
+        }
+      });
+    } catch (e) {
+      if (mounted) {
+        setState(
+          () => _syncError = e is LearningError
+              ? e.message
+              : 'No se pudo sincronizar el temario.',
+        );
+      }
+    }
+  }
+
+  void _progressChanged(Json enrollment) {
+    final course = _course;
+    if (course == null || !mounted) return;
+    final id = enrollment['id_tema'] as int;
+    final code = course.byCode.entries
+        .firstWhere((e) => e.value['id_tema'] == id)
+        .key;
+    setState(() {
+      course.progress[id] = enrollment;
+      if (enrollment['completado'] == true) {
+        _completedTopicIds.add(code);
+      } else {
+        _completedTopicIds.remove(code);
+      }
+    });
+    _refreshProfileFromBackend();
+  }
 
   void _changeUniverse(String label, {GameChoice? game}) {
     setState(() {
@@ -49,6 +163,13 @@ class _KadirShellScreenState extends State<KadirShellScreen> {
       _favoriteUniverse = label;
       _favoriteGame = game;
     });
+    if (_api != null && _api.configured) {
+      _queueWrite(() async {
+        if (_favoriteUniverse == label && _favoriteGame == game) {
+          await _api.preference(label, game);
+        }
+      }, 'La preferencia solo se guardó en esta sesión.');
+    }
   }
 
   // Datos reales hidratados desde PostgreSQL (vía AuthService)
@@ -57,7 +178,7 @@ class _KadirShellScreenState extends State<KadirShellScreen> {
   int _userLevel = 1;
   String _rankTitle = 'Guardián del Portal Óptico';
   int _currentXp = 0;
-  int _streakDays = 1;
+  late int _streakDays = _api == null ? 1 : 0;
 
   // Estado académico compartido entre las 6 pantallas
   KadirAreaId _selectedArea = KadirAreaId.logicoMatematico;
@@ -70,19 +191,24 @@ class _KadirShellScreenState extends State<KadirShellScreen> {
   };
 
   int _percentComplete(KadirAreaId area) {
-    final topics = getKadirSyllabus(area);
+    final topics = _topics(area);
     if (topics.isEmpty) return 0;
+    if (_course != null) {
+      return (topics.fold<int>(0, (n, t) => n + _course!.percent(t.id)) /
+              topics.length)
+          .round();
+    }
     final done = topics.where((t) => _completedTopicIds.contains(t.id)).length;
     return (done * 100 / topics.length).round();
   }
 
   // Se descarta al salir de la cuenta. Sin URL, la guía funciona sin red.
-  static const _tutorUrl = String.fromEnvironment('KADIR_TUTOR_URL');
+  static const _tutorUrl = AuthService.tutorUrl;
   late final _analogyTutor = _tutorUrl.isEmpty
       ? null
       : ApiTutor(
           endpoint: Uri.tryParse(_tutorUrl) ?? Uri(),
-          accessToken: () => AuthService.accessToken,
+          accessToken: () => _token == AuthService.accessToken ? _token : null,
         );
   final _tutorSessions = <String, TutorSession>{};
   final Set<String> _completedTopicIds = <String>{};
@@ -93,20 +219,23 @@ class _KadirShellScreenState extends State<KadirShellScreen> {
   );
 
   _KadirSubView get _currentView => _navStack.last;
-  int get _maxXp => (_userLevel * 200).clamp(200, 999999);
+  int get _maxXp =>
+      _api == null ? (_userLevel * 200).clamp(200, 999999) : _nextLevel ?? 0;
 
   @override
   void initState() {
     super.initState();
     _paletteMode = widget.initialPalette;
     _hydrateUser(AuthService.currentUser);
+    _loadCourse();
     _refreshProfileFromBackend();
   }
 
   Future<void> _refreshProfileFromBackend() async {
     try {
+      final request = ++_profileRequest;
       final fresh = await AuthService().fetchMe();
-      if (!mounted || fresh == null) return;
+      if (!mounted || fresh == null || request != _profileRequest) return;
       setState(() => _hydrateUser(fresh));
     } catch (_) {
       // Mantiene los datos cacheados del login si hay microcorte de red
@@ -134,10 +263,29 @@ class _KadirShellScreenState extends State<KadirShellScreen> {
       if (puntos is int) _currentXp = puntos;
 
       final racha = perfil['racha_actual_dias'];
-      if (racha is int && racha > 0) _streakDays = racha;
+      if (racha is int && racha >= 0) _streakDays = racha;
+      _nextLevel = perfil.containsKey('siguiente_nivel_xp')
+          ? perfil['siguiente_nivel_xp'] as int?
+          : _userLevel * 200;
+      _activeWeekdays = (perfil['dias_activos'] as List?)
+          ?.whereType<int>()
+          .toSet();
+      _today = perfil['dia_actual'] as int?;
+      final game = perfil['videojuego_nombre'] as String?;
+      if (!_changedUniverse && game != null && game.isNotEmpty) {
+        _favoriteGame = GameChoice(
+          game,
+          rawgId: perfil['videojuego_rawg_id'] as int?,
+          year: perfil['videojuego_anio'] as int?,
+        );
+        _favoriteUniverse = _favoriteGame!.label;
+      }
 
       final intereses = (perfil['intereses_analogias'] as String?)?.trim();
-      if (!_changedUniverse && intereses != null && intereses.isNotEmpty) {
+      if (!_changedUniverse &&
+          _favoriteGame == null &&
+          intereses != null &&
+          intereses.isNotEmpty) {
         _favoriteUniverse = intereses;
       }
 
@@ -153,13 +301,13 @@ class _KadirShellScreenState extends State<KadirShellScreen> {
   }
 
   void _navigateTo(_KadirSubView target) {
-  if (_currentView == target) return;
-  HapticFeedback.selectionClick();
-  setState(() {
-    _navStack.remove(target);
-    _navStack.add(target);
-  });
-}
+    if (_currentView == target) return;
+    HapticFeedback.selectionClick();
+    setState(() {
+      _navStack.remove(target);
+      _navStack.add(target);
+    });
+  }
 
   void _goBack() {
     if (_navStack.length <= 1) return;
@@ -186,9 +334,15 @@ class _KadirShellScreenState extends State<KadirShellScreen> {
   }
 
   void _handleSelectArea(KadirAreaId area) {
-    final syllabus = getKadirSyllabus(area);
+    final syllabus = _topics(area);
+    if (syllabus.isEmpty) {
+      setState(() => _selectedArea = area);
+      _navigateTo(_KadirSubView.practice);
+      return;
+    }
     final nextTopic = syllabus.firstWhere(
-      (t) => t.id == _lastTopicByArea[area] && !_completedTopicIds.contains(t.id),
+      (t) =>
+          t.id == _lastTopicByArea[area] && !_completedTopicIds.contains(t.id),
       orElse: () => syllabus.firstWhere(
         (t) => !_completedTopicIds.contains(t.id),
         orElse: () => syllabus.first,
@@ -200,17 +354,20 @@ class _KadirShellScreenState extends State<KadirShellScreen> {
   }
 
   void _handleTopicSelected(KadirSyllabusTopic topic) {
-    setState(() {
-      _selectedArea = topic.area;
-      _lastTopicByArea[topic.area] = topic.id;
-      _lastTopicCategory =
-          'Último tema · ${_areaLabel(topic.area)} · Unidad ${topic.unitNumber}';
-      _lastTopicTitle = topic.title;
-    });
+    _choosingTopic = true;
+    setState(() => _rememberTopic(topic));
+  }
+
+  void _rememberTopic(KadirSyllabusTopic topic) {
+    _selectedArea = topic.area;
+    _lastTopicByArea[topic.area] = topic.id;
+    _lastTopicCategory =
+        'Último tema · ${_areaLabel(topic.area)} · Unidad ${topic.unitNumber}';
+    _lastTopicTitle = topic.title;
   }
 
   void _handleTopicCompleted(String topicId) {
-    if (_completedTopicIds.contains(topicId)) return;
+    if (_api != null || _completedTopicIds.contains(topicId)) return;
 
     setState(() {
       _completedTopicIds.add(topicId);
@@ -231,7 +388,9 @@ class _KadirShellScreenState extends State<KadirShellScreen> {
   }
 
   void _handleSaveAccordion(KadirAnalogyRoute route) {
-    final universeId = route.rawgId == null ? route.universe : 'rawg:${route.rawgId}';
+    final universeId = route.rawgId == null
+        ? route.universe
+        : 'rawg:${route.rawgId}';
     final id = '${_selectedArea.name}_${route.topic}_$universeId';
     final item = KadirSavedAccordion(
       id: id,
@@ -261,6 +420,7 @@ class _KadirShellScreenState extends State<KadirShellScreen> {
       if (idx != -1) {
         _skills[idx] = updated;
       }
+      if (_api != null) return;
       _currentXp += 25;
       if (_currentXp >= _maxXp) {
         _userLevel += 1;
@@ -300,33 +460,34 @@ class _KadirShellScreenState extends State<KadirShellScreen> {
   }
 
   @override
-Widget build(BuildContext context) {
-  final isDark = _paletteMode == KadirPaletteMode.orbita;
-  final iconBrightness = isDark ? Brightness.light : Brightness.dark;
+  Widget build(BuildContext context) {
+    final isDark = _paletteMode == KadirPaletteMode.orbita;
+    final iconBrightness = isDark ? Brightness.light : Brightness.dark;
 
-  return AnnotatedRegion<SystemUiOverlayStyle>(
-    value: SystemUiOverlayStyle(
-      statusBarColor: Colors.transparent,
-      statusBarIconBrightness: iconBrightness,
-      systemNavigationBarColor: Colors.transparent,
-      systemNavigationBarIconBrightness: iconBrightness,
-    ),
-    child: PopScope(
-      canPop: _navStack.length <= 1,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && _navStack.length > 1) {
-          _goBack();
-        }
-      },
-      child: AnimatedSwitcher(
-        duration: const Duration(milliseconds: 260),
-        switchInCurve: Curves.easeOutCubic,
-        switchOutCurve: Curves.easeInCubic,
-        child: _buildActiveScreen(),
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        statusBarIconBrightness: iconBrightness,
+        systemNavigationBarColor: Colors.transparent,
+        systemNavigationBarIconBrightness: iconBrightness,
       ),
-    ),
-  );
-}
+      child: PopScope(
+        canPop: _navStack.length <= 1,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop && _navStack.length > 1) {
+            _goBack();
+          }
+        },
+        child: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 260),
+          switchInCurve: Curves.easeOutCubic,
+          switchOutCurve: Curves.easeInCubic,
+          child: _buildActiveScreen(),
+        ),
+      ),
+    );
+  }
+
   Widget _buildActiveScreen() {
     switch (_currentView) {
       case _KadirSubView.home:
@@ -340,6 +501,8 @@ Widget build(BuildContext context) {
           maxXp: _maxXp,
           streakDays: _streakDays,
           rankTitle: _rankTitle,
+          activeWeekdays: _activeWeekdays,
+          today: _today,
           lastTopicCategory: _lastTopicCategory,
           lastTopicTitle: _lastTopicTitle,
           onContinueLastTopic: () => _navigateTo(_KadirSubView.practice),
@@ -373,6 +536,12 @@ Widget build(BuildContext context) {
           initialUniverse: _favoriteUniverse,
           initialGame: _favoriteGame,
           initialTopicId: _lastTopicByArea[_selectedArea],
+          course: _course,
+          api: _api,
+          syncError: _syncError,
+          onRetry: _api?.configured == true ? _loadCourse : null,
+          onProgress: _progressChanged,
+          onSession: _watchSession,
           initialCompletedTopicIds: _completedTopicIds,
           analogyTutor: _analogyTutor,
           tutorSessions: _tutorSessions,

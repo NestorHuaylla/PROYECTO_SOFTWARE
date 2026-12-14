@@ -3,6 +3,8 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 
 import 'home_screen.dart';
+import '../../data/learning_api.dart';
+import 'published_study.dart';
 import '../../../analogies/data/local_tutor.dart';
 import '../../../games/domain/game.dart';
 
@@ -20,6 +22,12 @@ Color _pAlpha(Color color, double opacity) {
 enum _PracticeStep { hub, directStudy }
 
 class KadirPracticeScreen extends StatefulWidget {
+  final Course? course;
+  final LearningApi? api;
+  final String? syncError;
+  final VoidCallback? onRetry;
+  final ValueChanged<Json>? onProgress;
+  final ValueChanged<TutorSession>? onSession;
   final KadirAreaId area;
   final KadirPaletteMode paletteMode;
   final KadirMascotId mascotId;
@@ -45,6 +53,12 @@ class KadirPracticeScreen extends StatefulWidget {
   const KadirPracticeScreen({
     super.key,
     required this.area,
+    this.course,
+    this.api,
+    this.syncError,
+    this.onRetry,
+    this.onProgress,
+    this.onSession,
     this.paletteMode = KadirPaletteMode.aurora,
     this.mascotId = KadirMascotId.lumi,
     this.userAlias = 'Estudiante Kadir',
@@ -75,18 +89,39 @@ class _KadirPracticeScreenState extends State<KadirPracticeScreen> {
   late String _selectedTopicId;
   late Set<String> _completedIds;
   _PracticeStep _step = _PracticeStep.hub;
+  bool _opening = false;
+  List<KadirSyllabusTopic> get _catalog => widget.course == null
+      ? getKadirSyllabus(widget.area)
+      : widget.course!.byArea[widget.area] ?? [];
+
+  @override
+  void didUpdateWidget(KadirPracticeScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.course != oldWidget.course || widget.area != oldWidget.area) {
+      _topics = _catalog;
+      if (!_topics.any((t) => t.id == _selectedTopicId)) {
+        _selectedTopicId = _topics.firstOrNull?.id ?? '';
+        _step = _PracticeStep.hub;
+      }
+    }
+    if (widget.course != null) {
+      _completedIds = {...widget.initialCompletedTopicIds};
+    }
+  }
+
   final Map<String, int> _directAnswers = {};
 
   @override
   void initState() {
     super.initState();
-    _topics = getKadirSyllabus(widget.area);
-    _selectedTopicId = _topics
-        .firstWhere(
-          (topic) => topic.id == widget.initialTopicId,
-          orElse: () => _topics.first,
-        )
-        .id;
+    _topics = _catalog;
+    _selectedTopicId =
+        _topics
+            .where((topic) => topic.id == widget.initialTopicId)
+            .firstOrNull
+            ?.id ??
+        _topics.firstOrNull?.id ??
+        '';
     _completedIds = Set<String>.from(widget.initialCompletedTopicIds);
   }
 
@@ -139,32 +174,120 @@ class _KadirPracticeScreenState extends State<KadirPracticeScreen> {
   }
 
   void _markTopicDone(String id) {
-    if (!_completedIds.contains(id)) {
+    if (widget.api == null && !_completedIds.contains(id)) {
       setState(() => _completedIds.add(id));
       widget.onTopicCompleted?.call(id);
     }
   }
 
+  Future<TutorSession?> _prepareSession(KadirSyllabusTopic topic) async {
+    final existing = _sessions[topic.id];
+    if (existing != null) return existing;
+    final mark = widget.course?.bookmarks[topic.id];
+    final fallback = LocalTutor(generateRoute: widget.onGenerateAnalogyRoute);
+    final defaultTutor = widget.analogyTutor ?? fallback;
+    TutorSession session = TutorSession(topic, defaultTutor);
+    if (mark != null && widget.api != null) {
+      final local = mark['local'] == true;
+      final tutor = local ? fallback : defaultTutor;
+      final reference = mark['referencia'] as String;
+      final id = mark['videojuego_rawg_id'] as int?;
+      final request = StudyRequest(
+        topic: topic,
+        focus: KadirStudyFocus.values.byName(mark['enfoque'] as String),
+        difficulty: 'Retomar la clase',
+        familiar: reference,
+        game:
+            id != null || (local && !LocalTutor.references.contains(reference))
+            ? GameChoice(reference, rawgId: id)
+            : null,
+      );
+      try {
+        if (!local && widget.analogyTutor == null) {
+          throw const LearningError(
+            'El tutor remoto no está configurado.',
+            404,
+          );
+        }
+        final plan = local
+            ? await tutor.createPlan(request)
+            : await widget.api!.plan(mark['plan_id'] as String);
+        session = TutorSession(topic, tutor)..restore(request, plan, mark);
+      } on LearningError catch (e) {
+        if (!mounted) return null;
+        if (e.status != 404) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text(e.message)));
+          return null;
+        }
+        final restart = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('Resumen de tu plan'),
+            content: SingleChildScrollView(
+              child: Text(
+                "Clase ${mark['clase_actual']} de ${mark['total_clases']} · $reference\n\n${mark['resumen']}\n\nEl plan temporal ya no está disponible. Puedes crear otro cuando quieras.",
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Volver'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('Nuevo plan'),
+              ),
+            ],
+          ),
+        );
+        if (restart != true) return null;
+      }
+    }
+    if (!mounted) return null;
+    _sessions[topic.id] = session;
+    widget.onSession?.call(session);
+    return session;
+  }
+
   Future<void> _openTutor() async {
-    final topic = _selectedTopic;
-    final session = _sessions.putIfAbsent(
-      topic.id,
-      () => TutorSession(
-        topic,
-        widget.analogyTutor ??
-            LocalTutor(generateRoute: widget.onGenerateAnalogyRoute),
-      ),
-    );
+    if (_opening) return;
+    final topic = widget.course?.guides[_selectedTopicId] ?? _selectedTopic;
+    widget.onTopicSelected?.call(_selectedTopic);
+    setState(() => _opening = true);
+    TutorSession? session;
+    try {
+      session = await _prepareSession(topic);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('No pudimos retomar la clase. Vuelve a intentarlo.'),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _opening = false);
+    }
+    if (!mounted || session == null || _selectedTopicId != topic.id) return;
+    final activeSession = session;
     final toSyllabus = await Navigator.of(context).push<bool>(
       MaterialPageRoute(
         builder: (_) => AnalogyChatScreen(
-          session: session,
+          session: activeSession,
+          hasPractice:
+              (widget.course?.byCode[topic.id]?['total_microlecciones']
+                      as int? ??
+                  0) >
+              0,
           palette: KadirPalette.fromMode(widget.paletteMode),
           mascotId: widget.mascotId,
           name: _mascotName,
           initialUniverse: widget.initialUniverse,
           initialGame: widget.initialGame,
-          onComplete: () => _markTopicDone(topic.id),
+          onComplete: () {
+            if (widget.api == null) _markTopicDone(topic.id);
+          },
           onSave: widget.onSaveAccordion,
         ),
       ),
@@ -172,6 +295,7 @@ class _KadirPracticeScreenState extends State<KadirPracticeScreen> {
     if (!mounted) return;
     setState(() {
       if (toSyllabus == true) _step = _PracticeStep.hub;
+      if (toSyllabus == false) _step = _PracticeStep.directStudy;
     });
   }
 
@@ -226,10 +350,36 @@ class _KadirPracticeScreenState extends State<KadirPracticeScreen> {
   }
 
   Widget _buildBodyForStep(KadirPalette palette, bool isWide) {
+    if (widget.api != null &&
+        widget.course == null &&
+        widget.syncError == null) {
+      return Center(child: CircularProgressIndicator(color: palette.primary));
+    }
+    if (_topics.isEmpty) {
+      return Center(
+        child: Text(
+          'Aún no hay temas publicados en esta área.',
+          style: TextStyle(color: palette.textMain),
+        ),
+      );
+    }
     switch (_step) {
       case _PracticeStep.hub:
         return _buildHubView(palette, isWide);
       case _PracticeStep.directStudy:
+        final row = widget.course?.byCode[_selectedTopicId];
+        if (row != null && row['total_microlecciones'] > 0) {
+          return PublishedStudy(
+            api: widget.api!,
+            topicId: row['id_tema'] as int,
+            palette: palette,
+            onBack: () => setState(() => _step = _PracticeStep.hub),
+            onProgress: (enrollment) {
+              if (!mounted) return;
+              widget.onProgress?.call(enrollment);
+            },
+          );
+        }
         return _buildDirectStudyView(palette, isWide);
     }
   }
@@ -401,7 +551,8 @@ class _KadirPracticeScreenState extends State<KadirPracticeScreen> {
         Expanded(
           child: LayoutBuilder(
             builder: (_, constraints) {
-              if (constraints.maxHeight < 360 ||
+              if (constraints.maxHeight < 410 ||
+                  widget.syncError != null ||
                   MediaQuery.textScalerOf(context).scale(14) > 18) {
                 return SingleChildScrollView(
                   child: _buildSyllabusCard(palette, shrinkWrap: true),
@@ -421,6 +572,7 @@ class _KadirPracticeScreenState extends State<KadirPracticeScreen> {
       children: _topics.map((topic) {
         final selected = topic.id == _selectedTopicId;
         final done = _completedIds.contains(topic.id);
+        final progress = widget.course?.enrollment(topic.id);
         return Padding(
           padding: const EdgeInsets.only(bottom: 10),
           child: Material(
@@ -496,7 +648,10 @@ class _KadirPracticeScreenState extends State<KadirPracticeScreen> {
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            topic.shortGoal,
+                            progress != null &&
+                                    progress['ejercicios_totales_tema'] > 0
+                                ? "${progress['ejercicios_completados']} de ${progress['ejercicios_totales_tema']} ejercicios · ${topic.shortGoal}"
+                                : topic.shortGoal,
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
@@ -508,12 +663,13 @@ class _KadirPracticeScreenState extends State<KadirPracticeScreen> {
                       ),
                     ),
                     const SizedBox(width: 8),
-                    if (_sessions[topic.id]?.messages.isNotEmpty ?? false)
+                    if ((_sessions[topic.id]?.messages.isNotEmpty ?? false) ||
+                        widget.course?.bookmarks[topic.id] != null)
                       Icon(
                         Icons.chat_bubble_outline_rounded,
                         size: 16,
                         color: palette.primary,
-                        semanticLabel: 'Conversación guardada en la sesión',
+                        semanticLabel: 'Plan de analogías disponible',
                       )
                     else
                       Text(
@@ -533,7 +689,16 @@ class _KadirPracticeScreenState extends State<KadirPracticeScreen> {
       }).toList(),
     );
 
-    final hasChat = _sessions[_selectedTopicId]?.messages.isNotEmpty ?? false;
+    final hasChat =
+        (_sessions[_selectedTopicId]?.messages.isNotEmpty ?? false) ||
+        widget.course?.bookmarks[_selectedTopicId] != null;
+    final guide = widget.course?.guides[_selectedTopicId];
+    final hasGuide = widget.course == null || guide != null;
+    final published =
+        (widget.course?.byCode[_selectedTopicId]?['total_microlecciones']
+                as int? ??
+            0) >
+        0;
     final footerBar = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -556,25 +721,55 @@ class _KadirPracticeScreenState extends State<KadirPracticeScreen> {
           style: TextStyle(fontSize: 12, color: palette.textMuted),
         ),
         const SizedBox(height: 10),
-        FilledButton.icon(
-          onPressed: _openTutor,
-          icon: const Icon(Icons.auto_awesome_rounded, size: 18),
-          label: Text(hasChat ? 'Retomar analogías' : 'Aprender con analogías'),
-          style: FilledButton.styleFrom(
-            backgroundColor: palette.primary,
-            foregroundColor: palette.isDark ? palette.bgMain : Colors.white,
-            minimumSize: const Size(0, 48),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
+        if (widget.syncError != null && widget.onRetry == null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text(
+              widget.syncError!,
+              textAlign: TextAlign.center,
+              style: TextStyle(color: palette.textMuted, fontSize: 12),
+            ),
+          )
+        else if (widget.syncError != null)
+          TextButton(
+            onPressed: widget.onRetry,
+            child: Text(
+              '${widget.syncError} Reintentar',
+              style: TextStyle(color: palette.primary),
             ),
           ),
-        ),
-        TextButton.icon(
-          onPressed: () => setState(() => _step = _PracticeStep.directStudy),
-          icon: const Icon(Icons.menu_book_rounded, size: 17),
-          label: const Text('Estudiar contenido directo'),
-          style: TextButton.styleFrom(foregroundColor: palette.textMain),
-        ),
+        if (hasGuide)
+          FilledButton.icon(
+            onPressed: _opening ? null : _openTutor,
+            icon: const Icon(Icons.auto_awesome_rounded, size: 18),
+            label: Text(
+              hasChat ? 'Retomar analogías' : 'Aprender con analogías',
+            ),
+            style: FilledButton.styleFrom(
+              backgroundColor: palette.primary,
+              foregroundColor: palette.isDark ? palette.bgMain : Colors.white,
+              minimumSize: const Size(0, 48),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+              ),
+            ),
+          ),
+        if (published || hasGuide)
+          TextButton.icon(
+            onPressed: () {
+              widget.onTopicSelected?.call(_selectedTopic);
+              setState(() => _step = _PracticeStep.directStudy);
+            },
+            icon: const Icon(Icons.menu_book_rounded, size: 17),
+            label: Text(
+              published
+                  ? 'Estudiar microlecciones'
+                  : widget.api == null
+                  ? 'Estudiar contenido directo'
+                  : 'Practicar sin guardar',
+            ),
+            style: TextButton.styleFrom(foregroundColor: palette.textMain),
+          ),
       ],
     );
 
@@ -626,7 +821,7 @@ class _KadirPracticeScreenState extends State<KadirPracticeScreen> {
   }
 
   Widget _buildDirectStudyView(KadirPalette palette, bool isWide) {
-    final topic = _selectedTopic;
+    final topic = widget.course?.guides[_selectedTopicId] ?? _selectedTopic;
     final selectedAnswer = _directAnswers[topic.id];
     final isCorrect = selectedAnswer == topic.correctOptionIndex;
 

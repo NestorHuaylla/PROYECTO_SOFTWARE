@@ -6,12 +6,33 @@ Entra a un área y elige un tema. Toca **Aprender con analogías** en el temario
 
 1. El tutor presenta el plan. La primera clase usa una situación conocida y la segunda lleva la idea a un ejercicio del tema.
 2. Pulsa **Practicar** y responde con una opción, su letra o su texto. Si fallas, recibes una pista y puedes volver a intentarlo.
-3. Al resolver todas las preguntas, puedes **Guardar acordeón** para ver el resumen y la regla en Progreso. Volver a resolver el mismo tema en la sesión conserva los puntos ya obtenidos sin duplicarlos.
+3. Al resolver todas las preguntas, puedes **Guardar acordeón** para ver el resumen y la regla en Progreso. Cuando el tema tiene clases publicadas, **Resolver ejercicios del tema** abre la práctica evaluada.
 4. Con la flecha puedes salir y luego retomar el mismo tema. El menú permite cambiar de tema o reiniciar solo esa conversación.
 
 La guía local cubre los 12 temas del temario. Tiene ejemplos de fútbol, cocina y videojuegos, y reconoce algunas consultas como «paso a paso» o «dame la fórmula». Con el tutor remoto, Django recibe el texto libre sobre la dificultad. En modo local, solo influye en el enfoque si menciona repaso o examen.
 
-Las conversaciones, los resultados de la práctica y los acordeones viven en la memoria de la sesión. Se pierden al cerrar sesión o terminar el proceso de la app. El tutor remoto conserva el plan temporalmente en Django. No crea tablas ni guarda conversaciones, puntos o acordeones en PostgreSQL.
+## Qué conserva la cuenta
+
+Con la API de aprendizaje configurada, **Estudiar microlecciones** abre las clases publicadas en orden. El servidor corrige las respuestas y devuelve la explicación del ejercicio. Si se interrumpe el envío, **Reintentar envío** reutiliza el mismo identificador. Una respuesta distinta requiere otro intento.
+
+- El porcentaje de un tema se calcula con los ejercicios activos resueltos correctamente en clases publicadas. La app muestra el promedio de los temas del área. Al volver se abre la primera actividad pendiente.
+- PostgreSQL acredita los puntos del primer acierto por ejercicio. Un nuevo acierto en otra fecha puede mantener la racha. La fecha del servidor corresponde a Lima.
+- El cuestionario del tutor sirve para practicar. Las recompensas de la cuenta proceden de los ejercicios que corrige Django. **Practicar sin guardar** permite consultar la guía del dispositivo sin modificar los resultados.
+- Cada tema conserva un marcador con el resumen, la referencia y la posición de la clase. La guía local puede reconstruirse. El plan completo de IA se recupera mientras siga en la caché de Django. Al caducar queda el resumen y el estudiante decide si quiere crear otro. Los mensajes, los acordeones y las reflexiones viven solo durante la sesión.
+
+## Preparar el contenido inicial
+
+El esquema de PostgreSQL debe incluir los cambios de `backend/sql/001_progreso_y_analogias.sql`. Si ya se aplicaron, evita ejecutarlos de nuevo. El comando siguiente muestra qué temas activos aún carecen de clases. Ejecútalo desde `backend/` con el entorno virtual activo.
+
+```sh
+python manage.py preparar_aprendizaje
+```
+
+El banco está en `apps/learning/management/commands/preparar_aprendizaje.py`. Para crear borradores utiliza `python manage.py preparar_aprendizaje --aplicar`. El comando omite los temas que ya tienen alguna microlección. Cada tema nuevo recibe una explicación, un ejemplo y un ejercicio de tres opciones con retroalimentación. Las clases y los ejercicios quedan inactivos hasta su revisión.
+
+Si el docente ya revisó la vista previa y el tema sigue vacío, puedes crear y publicar el contenido nuevo en una sola operación con `python manage.py preparar_aprendizaje --aplicar --publicar`. Esto omite incluso los temas con borradores y conserva el estado de revisión de cada tema.
+
+Para publicar borradores existentes, usa el administrador de Django. Activa el ejercicio, publica la microlección y marca la revisión del tema cuando corresponda. El administrador necesita sus propias tablas de Django y un usuario con permisos. Vuelve a iniciar sesión en la app para recargar el catálogo.
 
 ## Cómo seguir el código
 
@@ -19,6 +40,8 @@ Desde `app/lib/features/` puedes revisar estas piezas en orden.
 
 | Archivo | Qué hace |
 | --- | --- |
+| `home/data/learning_api.dart` | Consulta el catálogo y sincroniza inscripciones, respuestas, marcadores y preferencias. |
+| `home/presentation/screens/published_study.dart` | Muestra las clases publicadas, ejercicios y retroalimentación. |
 | `home/presentation/screens/practice_screen.dart` | Abre el chat del tema y recibe el avance. |
 | `analogies/presentation/analogy_chat_screen.dart` | Dibuja el chat, las opciones, las clases y el resumen. |
 | `analogies/presentation/tutor_session.dart` | Controla el paso actual, aciertos, reintentos y mensajes. |
@@ -61,28 +84,34 @@ Desde `backend/` puedes probar el código sin gastar cuota ni escribir en la bas
 
 ```sh
 .venv/bin/python manage.py check
-.venv/bin/python manage.py test apps.learning
+DB_NAME='' .venv/bin/python -B manage.py test apps.learning
 ```
 
-Para iniciar el servidor local de desarrollo con la configuración habitual de KADIR usa `.venv/bin/python manage.py runserver`. La app debe iniciar sesión contra un entorno que comparta el usuario y la firma del JWT con el tutor. La URL del tutor se configura por separado de la de autenticación.
+Para iniciar el servidor local de desarrollo con la configuración habitual de KADIR usa `.venv/bin/python manage.py runserver`. La app debe iniciar sesión contra un entorno que comparta el usuario y la firma del JWT con el tutor. La variable de compilación `KADIR_API_URL` configura la raíz de la API para autenticación, aprendizaje, tutor y videojuegos.
 
 ## Probar desde Flutter
 
-Sin `KADIR_TUTOR_URL`, Flutter mantiene la guía local. Para usar el tutor de Django en el emulador Android, ejecuta desde `app/` con el servidor de desarrollo en el puerto 8000.
+Sin configuración adicional, la app mantiene su acceso anterior y la guía local. Para sincronizar el aprendizaje, indica la raíz de tu servidor HTTPS terminada en `/api` sin barra final. Sustituye el dominio del ejemplo.
 
 ```sh
-flutter run --dart-define=KADIR_TUTOR_URL=http://10.0.2.2:8000/api/learning/tutor/
+flutter run --dart-define=KADIR_API_URL=https://tu-dominio.example/api
 ```
 
-En una instalación publicada usa la URL HTTPS de tu propio backend con la misma ruta.
+Para usar Django en el emulador Android, ejecuta desde `app/` con el servidor de desarrollo en el puerto 8000.
+
+```sh
+flutter run --dart-define=KADIR_API_URL=http://10.0.2.2:8000/api
+```
+
+Puedes sobrescribir el tutor con `KADIR_TUTOR_URL` y el buscador con `KADIR_GAMES_URL`. Para sincronizar los ejercicios usando la guía local añade `--dart-define=KADIR_TUTOR_URL=`.
 
 Configura la URL completa de un endpoint propio y de confianza. El adaptador acepta HTTPS y permite HTTP de desarrollo en localhost, 127.0.0.1, ::1 o 10.0.2.2. Usa POST con JSON en UTF-8 y la cabecera `Authorization: Bearer <access_token>` de la sesión de KADIR. La clave del proveedor de IA queda en Django.
 
 ## Elegir un videojuego para las analogías
 
-En el perfil, toca **Buscar videojuego** para elegir tu favorito de la sesión. En el chat, el mismo botón permite elegir otro juego para esa conversación cuando el tutor pregunta qué actividad conoces. Escribe `GTA 5`, `L4D2` o `pokemon go`. Revisa el nombre, el año y las plataformas disponibles. Toca la edición y pulsa **Usar este juego**. También puedes volver a buscar, cancelar o usar el título escrito a mano.
+En el perfil, toca **Buscar videojuego** para elegir tu favorito. En el chat, el mismo botón permite elegir otro juego para esa conversación cuando el tutor pregunta qué actividad conoces. Escribe `GTA 5`, `L4D2` o `pokemon go`. Revisa el nombre, el año y las plataformas disponibles. Toca la edición y pulsa **Usar este juego**. También puedes volver a buscar, cancelar o usar el título escrito a mano.
 
-La normalización solo ordena las sugerencias. El título elegido conserva su escritura y el año cuando está disponible. Dos registros de RAWG con identificadores distintos permanecen separados. El tutor recibe `referencia` y, si procede, `videojuego_id` tanto al crear el plan como en las consultas. La guía local presenta ejemplos generales de videojuegos. El perfil conserva la selección en memoria durante la sesión, sin crear tablas.
+La normalización solo ordena las sugerencias. El título elegido conserva su escritura y el año cuando está disponible. Dos registros de RAWG con identificadores distintos permanecen separados. El tutor recibe `referencia` y, si procede, `videojuego_id` tanto al crear el plan como en las consultas. La guía local presenta ejemplos generales de videojuegos. Al guardar desde el perfil, la API conserva el título confirmado, el año y el identificador de RAWG si existen.
 
 ### Activar el catálogo en línea
 

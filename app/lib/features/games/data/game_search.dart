@@ -9,7 +9,7 @@ import '../domain/game.dart';
 typedef GameSearch = Future<List<GameChoice>> Function(String query);
 
 GameSearch? configuredGameSearch({
-  String tutorUrl = const String.fromEnvironment('KADIR_TUTOR_URL'),
+  String tutorUrl = AuthService.tutorUrl,
   String gamesUrl = const String.fromEnvironment('KADIR_GAMES_URL'),
   http.Client? client,
 }) {

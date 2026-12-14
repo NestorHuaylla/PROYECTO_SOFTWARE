@@ -529,7 +529,9 @@ class _KadirProgressScreenState extends State<KadirProgressScreen> {
                 ),
                 const SizedBox(width: 8),
                 Text(
-                  '${widget.currentXp} / ${widget.maxXp} XP',
+                  widget.maxXp == 0
+                      ? '${widget.currentXp} XP'
+                      : '${widget.currentXp} / ${widget.maxXp} XP',
                   style: TextStyle(
                     fontSize: 11.5,
                     fontWeight: FontWeight.w800,

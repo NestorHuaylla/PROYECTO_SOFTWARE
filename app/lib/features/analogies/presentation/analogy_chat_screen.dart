@@ -18,6 +18,7 @@ class AnalogyChatScreen extends StatefulWidget {
   final String initialUniverse;
   final GameChoice? initialGame;
   final VoidCallback onComplete;
+  final bool hasPractice;
   final ValueChanged<KadirAnalogyRoute>? onSave;
 
   const AnalogyChatScreen({
@@ -29,6 +30,7 @@ class AnalogyChatScreen extends StatefulWidget {
     required this.initialUniverse,
     this.initialGame,
     required this.onComplete,
+    this.hasPractice = false,
     this.onSave,
   });
 
@@ -672,6 +674,12 @@ class _AnalogyChatScreenState extends State<AnalogyChatScreen> {
               style: TextStyle(color: p.primary, fontWeight: FontWeight.w600),
             ),
           ]),
+          if (widget.hasPractice)
+            _primary(
+              'Resolver ejercicios del tema',
+              () => Navigator.pop(context, false),
+              icon: Icons.menu_book_rounded,
+            ),
           if (session.saved)
             Padding(
               padding: const EdgeInsets.all(12),

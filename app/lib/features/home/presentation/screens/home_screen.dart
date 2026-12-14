@@ -138,6 +138,8 @@ class KadirHomeScreen extends StatefulWidget {
   final int currentXp;
   final int maxXp;
   final int streakDays;
+  final Set<int>? activeWeekdays;
+  final int? today;
   final String rankTitle;
   final String lastTopicCategory;
   final String lastTopicTitle;
@@ -156,6 +158,8 @@ class KadirHomeScreen extends StatefulWidget {
     this.currentXp = 380,
     this.maxXp = 500,
     this.streakDays = 3,
+    this.activeWeekdays,
+    this.today,
     this.rankTitle = 'Guardián del Portal Óptico',
     this.lastTopicCategory = 'Último tema · Estrategia · Nivel 2',
     this.lastTopicTitle = 'Modelado de Sistemas',
@@ -243,8 +247,8 @@ class _KadirHomeScreenState extends State<KadirHomeScreen>
     final palette = KadirPalette.fromMode(widget.paletteMode);
     final xpPercent = widget.maxXp > 0
         ? (widget.currentXp / widget.maxXp).clamp(0.0, 1.0)
-        : 0.0;
-    final activeDays = widget.streakDays.clamp(1, 7);
+        : 1.0;
+    final activeDays = widget.streakDays.clamp(0, 7);
 
     return Scaffold(
       backgroundColor: palette.bgMain,
@@ -551,7 +555,9 @@ class _KadirHomeScreenState extends State<KadirHomeScreen>
                                 border: Border.all(color: palette.glassBorder),
                               ),
                               child: Text(
-                                '${widget.currentXp} / ${widget.maxXp} XP',
+                                widget.maxXp == 0
+                                    ? '${widget.currentXp} XP'
+                                    : '${widget.currentXp} / ${widget.maxXp} XP',
                                 style: TextStyle(
                                   fontSize: 11,
                                   fontWeight: FontWeight.w700,
@@ -636,8 +642,10 @@ class _KadirHomeScreenState extends State<KadirHomeScreen>
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: List.generate(weekDays.length, (i) {
-                              final isDone = i < activeDays;
-                              final isToday = i == activeDays - 1;
+                              final isDone = widget.activeWeekdays?.contains(i + 1)
+                                  ?? (i < activeDays);
+                              final isToday =
+                                  i + 1 == (widget.today ?? activeDays);
                               return Container(
                                 width: 28,
                                 height: 28,

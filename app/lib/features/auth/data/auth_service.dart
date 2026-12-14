@@ -13,7 +13,16 @@ class AuthException implements Exception {
 
 class AuthService {
   /// URL pública de tu backend Django en AWS EC2
-  static const String baseUrl = 'http://3.18.3.0:8000/api';
+  static const String baseUrl = String.fromEnvironment(
+    'KADIR_API_URL',
+    defaultValue: 'http://3.18.3.0:8000/api',
+  );
+  static const String tutorUrl = String.fromEnvironment(
+    'KADIR_TUTOR_URL',
+    defaultValue: bool.hasEnvironment('KADIR_API_URL')
+        ? '$baseUrl/learning/tutor/'
+        : '',
+  );
 
   /// PEGA AQUÍ TU ID DE CLIENTE DE APLICACIÓN WEB (.apps.googleusercontent.com)
   static const String googleWebClientId =
@@ -172,7 +181,7 @@ class AuthService {
         )
         .timeout(const Duration(seconds: 10));
 
-    if (response.statusCode == 200) {
+    if (response.statusCode == 200 && token == accessToken) {
       currentUser = _decodificarRespuesta(response);
       return currentUser;
     }
