@@ -5,6 +5,27 @@ from dotenv import load_dotenv
 BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / '.env')
 
+# Solo se necesita la clave al generar una clase o contestar una duda.
+TUTOR_PROVIDER = os.getenv('TUTOR_PROVIDER', 'groq').strip().lower()
+TUTOR_API_KEY = os.getenv('TUTOR_API_KEY', '').strip()
+RAWG_API_KEY = os.getenv('RAWG_API_KEY', '').strip()
+TUTOR_MODEL = os.getenv('TUTOR_MODEL', 'openai/gpt-oss-20b').strip()
+TUTOR_PLAN_TTL = 2 * 60 * 60
+
+# La caché predeterminada de Django vive en el proceso. Para varios procesos,
+# se puede usar un Redis privado compartido instalando su cliente de Python.
+TUTOR_CACHE_URL = os.getenv('TUTOR_CACHE_URL', '').strip()
+if TUTOR_CACHE_URL:
+    CACHES = {
+        'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache'},
+        'tutor': {
+            'BACKEND': 'django.core.cache.backends.redis.RedisCache',
+            'LOCATION': TUTOR_CACHE_URL,
+            'KEY_PREFIX': 'kadir',
+        },
+    }
+TUTOR_CACHE_ALIAS = 'tutor' if TUTOR_CACHE_URL else 'default'
+
 SECRET_KEY = os.getenv(
     'SECRET_KEY',
     'django-insecure-yh378x8zs7)#woh!1b@72a+2ok9_10lav-ap_^c7riw84%ouso',

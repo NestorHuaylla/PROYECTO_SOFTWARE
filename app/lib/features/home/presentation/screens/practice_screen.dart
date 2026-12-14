@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import 'home_screen.dart';
 import '../../../analogies/data/local_tutor.dart';
+import '../../../games/domain/game.dart';
 
 import '../../domain/practice.dart';
 import '../../../analogies/domain/tutor.dart';
@@ -25,6 +26,7 @@ class KadirPracticeScreen extends StatefulWidget {
   final String userAlias;
   final int streakDays;
   final String initialUniverse;
+  final GameChoice? initialGame;
   final String? initialTopicId;
   final Set<String> initialCompletedTopicIds;
 
@@ -48,6 +50,7 @@ class KadirPracticeScreen extends StatefulWidget {
     this.userAlias = 'Estudiante Kadir',
     this.streakDays = 3,
     this.initialUniverse = 'Minecraft',
+    this.initialGame,
     this.initialTopicId,
     this.initialCompletedTopicIds = const {},
     this.onGenerateAnalogyRoute,
@@ -160,6 +163,7 @@ class _KadirPracticeScreenState extends State<KadirPracticeScreen> {
           mascotId: widget.mascotId,
           name: _mascotName,
           initialUniverse: widget.initialUniverse,
+          initialGame: widget.initialGame,
           onComplete: () => _markTopicDone(topic.id),
           onSave: widget.onSaveAccordion,
         ),

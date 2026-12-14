@@ -1,5 +1,6 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
+import '../../../games/presentation/rawg_credit.dart';
 import 'home_screen.dart';
 import 'modes_screen.dart';
 
@@ -12,6 +13,7 @@ class KadirSavedAccordion {
   final KadirAreaId area;
   final String topic;
   final String universe;
+  final int? rawgId;
   final String formalDefinition;
   final String formulaOrRule;
 
@@ -20,6 +22,7 @@ class KadirSavedAccordion {
     required this.area,
     required this.topic,
     required this.universe,
+    this.rawgId,
     required this.formalDefinition,
     required this.formulaOrRule,
   });
@@ -802,6 +805,7 @@ class _KadirProgressScreenState extends State<KadirProgressScreen> {
                                   color: palette.primary,
                                 ),
                               ),
+                              if (acc.rawgId != null) RawgCredit(palette.primary),
                             ],
                           ),
                           const SizedBox(height: 6),
@@ -849,6 +853,7 @@ class _KadirProgressScreenState extends State<KadirProgressScreen> {
                   color: palette.primary,
                 ),
               ),
+              if (acc.rawgId != null) RawgCredit(palette.primary),
               const SizedBox(height: 4),
               Text(
                 acc.topic,

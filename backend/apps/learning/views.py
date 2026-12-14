@@ -1,9 +1,18 @@
+from django.conf import settings
+from django.core.cache import caches
+from django.utils.cache import patch_cache_control
 from rest_framework import generics, status
+from rest_framework.parsers import JSONParser
 from rest_framework.permissions import IsAuthenticated, AllowAny
+from rest_framework.renderers import JSONRenderer
 from rest_framework.response import Response
+from rest_framework.throttling import UserRateThrottle
 from rest_framework.views import APIView
 
 from apps.users.models import PerfilEstudiante
+from . import tutor_service
+from .game_search import CatalogUnavailable, clean_query, search_games
+from .tutor_groq import TutorError
 from .models import (
     Tema,
     Microleccion,
@@ -18,11 +27,69 @@ from .serializers import (
     MicroleccionDetailSerializer,
     InscripcionTemaSerializer,
     IntentoEjercicioSerializer,
+    TutorPlanRequestSerializer,
+    TutorQueryRequestSerializer,
 )
 
 
 def _obtener_perfil(usuario):
     return PerfilEstudiante.objects.filter(id_usuario=usuario).first()
+
+
+class TutorRateThrottle(UserRateThrottle):
+    scope = 'tutor'
+    rate = '12/min'
+
+    @property
+    def cache(self):
+        return caches[settings.TUTOR_CACHE_ALIAS]
+
+
+class GameSearchThrottle(TutorRateThrottle):
+    scope = 'rawg'
+    rate = '30/min'
+
+
+class GameSearchView(APIView):
+    permission_classes = [IsAuthenticated]
+    throttle_classes = [GameSearchThrottle]
+    renderer_classes = [JSONRenderer]
+
+    def get(self, request):
+        query = clean_query(request.query_params.get('q', ''))
+        if not query:
+            return Response({'detail': 'Escribe un título de 2 a 80 caracteres.'}, status=400)
+        try:
+            games = search_games(query)
+        except CatalogUnavailable:
+            return Response({'detail': 'Catálogo no disponible.'}, status=503)
+        return Response({'resultados': games})
+
+
+class TutorView(APIView):
+    """POST /api/learning/tutor/ con las acciones plan y consulta de Flutter."""
+    permission_classes = [IsAuthenticated]
+    throttle_classes = [TutorRateThrottle]
+    parser_classes = [JSONParser]
+    renderer_classes = [JSONRenderer]
+
+    def post(self, request):
+        action = request.data.get('accion') if isinstance(request.data, dict) else None
+        if action == 'plan':
+            serializer = TutorPlanRequestSerializer(data=request.data)
+            handle = tutor_service.create_plan
+        elif action == 'consulta':
+            serializer = TutorQueryRequestSerializer(data=request.data)
+            handle = tutor_service.answer_query
+        else:
+            return Response({'detail': 'Usa la acción plan o consulta.'}, status=400)
+        serializer.is_valid(raise_exception=True)
+        try:
+            response = Response(handle(request.user.pk, serializer.validated_data))
+        except TutorError as exc:
+            return Response({'detail': str(exc)}, status=exc.status)
+        patch_cache_control(response, private=True, no_store=True)
+        return response
 
 
 class TemaListView(generics.ListAPIView):

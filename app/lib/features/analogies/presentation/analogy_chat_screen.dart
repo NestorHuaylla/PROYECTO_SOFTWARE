@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../games/domain/game.dart';
+import '../../games/presentation/game_picker.dart';
+import '../../games/presentation/rawg_credit.dart';
 import '../../home/domain/practice.dart';
 import '../../home/presentation/screens/home_screen.dart';
 import '../data/local_tutor.dart';
@@ -13,6 +16,7 @@ class AnalogyChatScreen extends StatefulWidget {
   final KadirMascotId mascotId;
   final String name;
   final String initialUniverse;
+  final GameChoice? initialGame;
   final VoidCallback onComplete;
   final ValueChanged<KadirAnalogyRoute>? onSave;
 
@@ -23,6 +27,7 @@ class AnalogyChatScreen extends StatefulWidget {
     required this.mascotId,
     required this.name,
     required this.initialUniverse,
+    this.initialGame,
     required this.onComplete,
     this.onSave,
   });
@@ -84,9 +89,38 @@ class _AnalogyChatScreenState extends State<AnalogyChatScreen> {
     });
   }
 
+  Future<void> _pickGame([String query = '']) async {
+    FocusScope.of(context).unfocus();
+    final game = await showGamePicker(context, p, initialQuery: query);
+    if (!mounted || game == null || session.stage != TutorStage.familiar) {
+      return;
+    }
+    _input.clear();
+    await session.send(game.label, game: game);
+  }
+
   void _submit() {
     if (_input.text.trim().isEmpty || session.busy) return;
     final text = _input.text;
+    if (session.stage == TutorStage.familiar) {
+      final title = cleanTitle(text).replaceFirst(
+        RegExp(r'^(?:juego(?: a)?|conozco(?: bien)?) ', caseSensitive: false),
+        '',
+      );
+      if (knownGame(title)) {
+        _pickGame(title);
+        return;
+      }
+      if (const {
+        'juegos',
+        'videojuegos',
+        'gaming',
+        'videojuego',
+      }.contains(title.toLowerCase())) {
+        _pickGame();
+        return;
+      }
+    }
     _input.clear();
     FocusScope.of(context).unfocus();
     session.send(text);
@@ -431,6 +465,10 @@ class _AnalogyChatScreenState extends State<AnalogyChatScreen> {
             key: i == session.messages.length - 1 ? _lastReply : null,
           ),
         SizedBox(key: _actionsStart),
+        if (session.rawgId != null ||
+            (session.stage == TutorStage.familiar &&
+                widget.initialGame?.rawgId != null))
+          RawgCredit(p.primary),
         if (session.busy)
           Row(
             children: [
@@ -503,24 +541,43 @@ class _AnalogyChatScreenState extends State<AnalogyChatScreen> {
         return [];
       case TutorStage.familiar:
         final favorite = widget.initialUniverse.trim();
-        final options = {...LocalTutor.references};
-        final category = LocalTutor.referenceFor(favorite);
+        final options = {...LocalTutor.references}..remove('Videojuegos');
+        final game =
+            widget.initialGame ??
+            (knownGame(favorite) ? GameChoice(favorite) : null);
+        final category = game == null
+            ? LocalTutor.referenceFor(favorite)
+            : 'Videojuegos';
         if (favorite.isNotEmpty && (!session.local || category != null)) {
           options.remove(category);
-          options.add(favorite);
+          if (favorite != 'Videojuegos') options.add(favorite);
         }
         return [
           Wrap(
             spacing: 8,
             runSpacing: 4,
             children: [
+              _secondary(
+                'Buscar videojuego',
+                Icons.search_rounded,
+                () => _pickGame(),
+              ),
               for (final label in options)
-                _secondary(label, switch (LocalTutor.referenceFor(label)) {
-                  'Fútbol' => Icons.sports_soccer_rounded,
-                  'Videojuegos' => Icons.sports_esports_outlined,
-                  'Cocina' => Icons.restaurant_rounded,
-                  _ => Icons.star_outline,
-                }, () => session.send(label)),
+                _secondary(
+                  label,
+                  switch (label == favorite
+                      ? category
+                      : LocalTutor.referenceFor(label)) {
+                    'Fútbol' => Icons.sports_soccer_rounded,
+                    'Videojuegos' => Icons.sports_esports_outlined,
+                    'Cocina' => Icons.restaurant_rounded,
+                    _ => Icons.star_outline,
+                  },
+                  () => session.send(
+                    label,
+                    game: label == favorite ? game : null,
+                  ),
+                ),
             ],
           ),
         ];

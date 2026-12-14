@@ -1,4 +1,6 @@
 from rest_framework import serializers
+from .tutor_catalog import AREAS, TOPICS
+from .tutor_math import validate_numbers
 from .models import (
     Tema,
     Microleccion,
@@ -120,3 +122,82 @@ class IntentoEjercicioSerializer(serializers.ModelSerializer):
             'fecha_intento',
         ]
         read_only_fields = ['id_intento', 'es_correcta', 'puntos_otorgados', 'fecha_intento']
+
+
+class TutorText(serializers.CharField):
+    def to_internal_value(self, data):
+        if not isinstance(data, str):
+            self.fail('invalid')
+        return super().to_internal_value(data)
+
+
+class TutorMessageSerializer(serializers.Serializer):
+    rol = serializers.ChoiceField(choices=['estudiante', 'tutor'])
+    texto = TutorText(max_length=4000)
+
+
+class TutorPlanRequestSerializer(serializers.Serializer):
+    tema_id = serializers.ChoiceField(choices=list(TOPICS))
+    tema = TutorText(max_length=120)
+    area = serializers.ChoiceField(choices=list(AREAS.values()))
+    dificultad = TutorText(max_length=600)
+    referencia = TutorText(max_length=600)
+    videojuego_id = serializers.IntegerField(required=False, min_value=1, max_value=2147483647)
+    enfoque = serializers.ChoiceField(choices=['desdeCero', 'repasoRapido', 'modoExamen'])
+
+    def validate(self, attrs):
+        code = attrs['tema_id']
+        name, _ = TOPICS[code]
+        if attrs['area'] != AREAS[code[:2]] or attrs['tema'].casefold() != name.casefold():
+            raise serializers.ValidationError('El código, el área y el tema no coinciden.')
+        attrs['tema'] = name
+        return attrs
+
+
+class TutorQueryRequestSerializer(TutorPlanRequestSerializer):
+    plan_id = serializers.UUIDField()
+    clase = serializers.IntegerField(min_value=1, max_value=6)
+    pregunta = serializers.IntegerField(required=False, min_value=1, max_value=3)
+    tipo = serializers.ChoiceField(choices=['duda', 'pista', 'ejemplo'], default='duda')
+    mensaje = TutorText(max_length=600)
+    contexto = TutorMessageSerializer(many=True, max_length=4, default=list)
+
+
+class TutorQuestionSerializer(serializers.Serializer):
+    enunciado = TutorText(max_length=500)
+    opciones = serializers.ListField(child=TutorText(max_length=250), min_length=2, max_length=5)
+    correcta = serializers.IntegerField(min_value=0, max_value=4)
+    pista = TutorText(max_length=400)
+    explicacion = TutorText(max_length=600)
+
+    def validate(self, attrs):
+        choices = attrs['opciones']
+        distinct = {' '.join(text.casefold().split()) for text in choices}
+        if attrs['correcta'] >= len(choices):
+            raise serializers.ValidationError('Índice incorrecto.')
+        if len(distinct) != len(choices):
+            raise serializers.ValidationError('Opciones repetidas.', code='ambiguous_choices')
+        validate_numbers(attrs)
+        return attrs
+
+
+class TutorLessonSerializer(serializers.Serializer):
+    titulo = TutorText(max_length=120)
+    explicacion = TutorText(max_length=1600)
+    ejemplo = TutorText(max_length=700)
+    preguntas = TutorQuestionSerializer(many=True, min_length=1, max_length=3)
+
+
+class TutorPlanSerializer(serializers.Serializer):
+    resumen = TutorText(max_length=700)
+    clases = TutorLessonSerializer(many=True, min_length=1, max_length=6)
+
+    def validate_clases(self, lessons):
+        prompts = [q['enunciado'].casefold() for lesson in lessons for q in lesson['preguntas']]
+        if len(prompts) != len(set(prompts)):
+            raise serializers.ValidationError('El plan contiene preguntas repetidas.')
+        return lessons
+
+
+class TutorAnswerSerializer(serializers.Serializer):
+    respuesta = TutorText(max_length=1300)

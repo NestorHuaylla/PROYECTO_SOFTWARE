@@ -66,6 +66,7 @@ class KadirAnalogyEquivalence {
 class KadirAnalogyRoute {
   final String topic;
   final String universe;
+  final int? rawgId;
   final List<KadirAnalogyEquivalence> equivalences;
   final List<String> storyCards;
   final String questionPrompt;
@@ -78,6 +79,7 @@ class KadirAnalogyRoute {
   const KadirAnalogyRoute({
     required this.topic,
     required this.universe,
+    this.rawgId,
     required this.equivalences,
     required this.storyCards,
     required this.questionPrompt,

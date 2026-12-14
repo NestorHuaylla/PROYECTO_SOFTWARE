@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 
+import '../../games/domain/game.dart';
 import '../../home/domain/practice.dart';
 import '../data/api_tutor.dart';
 import '../data/local_tutor.dart';
@@ -19,6 +20,7 @@ class TutorSession extends ChangeNotifier {
   KadirStudyFocus focus = KadirStudyFocus.desdeCero;
   String _difficulty = '';
   StudyRequest? _request;
+  int? get rawgId => _request?.game?.rawgId;
   StudyPlan? plan;
   int lessonIndex = 0;
   int questionIndex = 0;
@@ -53,8 +55,12 @@ class TutorSession extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> send(String input, {HelpKind kind = HelpKind.duda}) async {
-    final text = input.trim();
+  Future<void> send(
+    String input, {
+    HelpKind kind = HelpKind.duda,
+    GameChoice? game,
+  }) async {
+    final text = game?.label ?? input.trim();
     if (busy || text.isEmpty) return;
     final lower = text.toLowerCase();
     if (stage == TutorStage.difficulty) {
@@ -72,7 +78,7 @@ class TutorSession extends ChangeNotifier {
     }
     if (stage == TutorStage.familiar) {
       _say(text, student: true);
-      if (local && LocalTutor.referenceFor(text) == null) {
+      if (local && game == null && LocalTutor.referenceFor(text) == null) {
         _say(
           'Aún no tengo ejemplos de eso en la guía local. ¿Cuál de estas actividades te resulta más familiar?',
         );
@@ -83,17 +89,18 @@ class TutorSession extends ChangeNotifier {
         topic: topic,
         difficulty: _difficulty,
         familiar: text,
+        game: game,
         focus: focus,
       );
+      _request = request;
       await _run(() async {
         final result = await tutor.createPlan(request);
-        _request = request;
         plan = result;
         stage = TutorStage.plan;
-        _say(
-          'Partamos de un ejemplo de ${local ? result.reference.toLowerCase() : result.reference}. '
-          'Al final de cada clase practicaremos juntos.',
-        );
+        final intro = local && game != null
+            ? 'Elegiste ${game.label}. La guía local usa ejemplos generales de videojuegos.'
+            : 'Partamos de un ejemplo de ${local ? result.reference.toLowerCase() : result.reference}.';
+        _say('$intro Al final de cada clase practicaremos juntos.');
       });
       return;
     }
@@ -217,7 +224,7 @@ class TutorSession extends ChangeNotifier {
 
   void save(ValueChanged<KadirAnalogyRoute> onSave) {
     if (!finished || saved) return;
-    onSave(plan!.asAccordion(topic.title));
+    onSave(plan!.asAccordion(topic.title, rawgId: rawgId));
     saved = true;
     notifyListeners();
   }

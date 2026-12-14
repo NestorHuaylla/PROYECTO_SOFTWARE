@@ -1,5 +1,8 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
+import '../../../games/domain/game.dart';
+import '../../../games/presentation/game_picker.dart';
+import '../../../games/presentation/rawg_credit.dart';
 import 'home_screen.dart'; // Reutiliza KadirPaletteMode, KadirPalette y KadirMascotId
 
 /// ============================================================================
@@ -57,6 +60,7 @@ class KadirProfileScreen extends StatefulWidget {
   final KadirPaletteMode paletteMode;
   final KadirMascotId initialMascotId;
   final String initialUniverse;
+  final GameChoice? initialGame;
   final String userAlias;
   final String userIdentifier;
   final int userLevel;
@@ -64,6 +68,7 @@ class KadirProfileScreen extends StatefulWidget {
 
   final ValueChanged<KadirMascotId>? onChangeMascot;
   final ValueChanged<String>? onChangeUniverse;
+  final ValueChanged<GameChoice>? onChangeGame;
   final ValueChanged<KadirPaletteMode>? onChangePalette;
   final VoidCallback? onOpenThemeSelector;
   final VoidCallback? onLogout;
@@ -75,12 +80,14 @@ class KadirProfileScreen extends StatefulWidget {
     this.paletteMode = KadirPaletteMode.aurora,
     this.initialMascotId = KadirMascotId.lumi,
     this.initialUniverse = 'Minecraft',
+    this.initialGame,
     this.userAlias = 'Estudiante Kadir',
     this.userIdentifier = '@explorador2026',
     this.userLevel = 4,
     this.streakDays = 3,
     this.onChangeMascot,
     this.onChangeUniverse,
+    this.onChangeGame,
     this.onChangePalette,
     this.onOpenThemeSelector,
     this.onLogout,
@@ -104,6 +111,7 @@ class _KadirProfileScreenState extends State<KadirProfileScreen> {
 
   late KadirMascotId _mascotId;
   late String _favoriteUniverse;
+  late bool _fromRawg = widget.initialGame?.rawgId != null;
   late KadirPaletteMode _paletteMode;
 
   @override
@@ -117,6 +125,11 @@ class _KadirProfileScreenState extends State<KadirProfileScreen> {
   @override
   void didUpdateWidget(covariant KadirProfileScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.initialUniverse != oldWidget.initialUniverse ||
+        widget.initialGame != oldWidget.initialGame) {
+      _favoriteUniverse = widget.initialUniverse;
+      _fromRawg = widget.initialGame?.rawgId != null;
+    }
     if (oldWidget.paletteMode != widget.paletteMode) {
       _paletteMode = widget.paletteMode;
     }
@@ -144,8 +157,25 @@ class _KadirProfileScreenState extends State<KadirProfileScreen> {
   }
 
   void _selectUniverse(String u) {
-    setState(() => _favoriteUniverse = u);
+    setState(() {
+      _favoriteUniverse = u;
+      _fromRawg = false;
+    });
     widget.onChangeUniverse?.call(u);
+  }
+
+  Future<void> _pickGame(KadirPalette palette) async {
+    final game = await showGamePicker(context, palette);
+    if (!mounted || game == null) return;
+    setState(() {
+      _favoriteUniverse = game.label;
+      _fromRawg = game.rawgId != null;
+    });
+    if (widget.onChangeGame == null) {
+      widget.onChangeUniverse?.call(game.label);
+    } else {
+      widget.onChangeGame!(game);
+    }
   }
 
   void _handleAppearanceTap(KadirPalette palette) {
@@ -578,16 +608,22 @@ class _KadirProfileScreenState extends State<KadirProfileScreen> {
                   ),
                 ),
               ),
-              Text(
-                _favoriteUniverse,
-                style: TextStyle(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w800,
-                  color: palette.primary,
+              Flexible(
+                child: Text(
+                  _favoriteUniverse,
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.end,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w800,
+                    color: palette.primary,
+                  ),
                 ),
               ),
             ],
           ),
+          if (_fromRawg) RawgCredit(palette.primary),
           const SizedBox(height: 12),
           Wrap(
             spacing: 8,
@@ -626,6 +662,13 @@ class _KadirProfileScreenState extends State<KadirProfileScreen> {
                 ),
               );
             }).toList(),
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: () => _pickGame(palette),
+            style: OutlinedButton.styleFrom(foregroundColor: palette.primary),
+            icon: const Icon(Icons.sports_esports_outlined, size: 18),
+            label: const Text('Buscar videojuego'),
           ),
         ],
       ),

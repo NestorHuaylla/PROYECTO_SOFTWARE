@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import '../../../analogies/data/api_tutor.dart';
 import '../../../analogies/presentation/tutor_session.dart';
 import '../../../auth/data/auth_service.dart';
+import '../../../games/domain/game.dart';
 import '../../../settings/presentation/screens/theme_customization_screen.dart';
 import '../../../welcome/presentation/screens/welcome_screen.dart';
 import 'home_screen.dart';
@@ -39,6 +40,16 @@ class _KadirShellScreenState extends State<KadirShellScreen> {
   late KadirPaletteMode _paletteMode;
   KadirMascotId _mascotId = KadirMascotId.lumi;
   String _favoriteUniverse = 'Minecraft';
+  GameChoice? _favoriteGame;
+  bool _changedUniverse = false;
+
+  void _changeUniverse(String label, {GameChoice? game}) {
+    setState(() {
+      _changedUniverse = true;
+      _favoriteUniverse = label;
+      _favoriteGame = game;
+    });
+  }
 
   // Datos reales hidratados desde PostgreSQL (vía AuthService)
   String _userAlias = 'Estudiante Kadir';
@@ -126,7 +137,7 @@ class _KadirShellScreenState extends State<KadirShellScreen> {
       if (racha is int && racha > 0) _streakDays = racha;
 
       final intereses = (perfil['intereses_analogias'] as String?)?.trim();
-      if (intereses != null && intereses.isNotEmpty) {
+      if (!_changedUniverse && intereses != null && intereses.isNotEmpty) {
         _favoriteUniverse = intereses;
       }
 
@@ -220,12 +231,14 @@ class _KadirShellScreenState extends State<KadirShellScreen> {
   }
 
   void _handleSaveAccordion(KadirAnalogyRoute route) {
-    final id = '${_selectedArea.name}_${route.topic}_${route.universe}';
+    final universeId = route.rawgId == null ? route.universe : 'rawg:${route.rawgId}';
+    final id = '${_selectedArea.name}_${route.topic}_$universeId';
     final item = KadirSavedAccordion(
       id: id,
       area: _selectedArea,
       topic: route.topic,
       universe: route.universe,
+      rawgId: route.rawgId,
       formalDefinition: route.formalDefinition,
       formulaOrRule: route.formulaOrRule,
     );
@@ -358,6 +371,7 @@ Widget build(BuildContext context) {
           userAlias: _userAlias,
           streakDays: _streakDays,
           initialUniverse: _favoriteUniverse,
+          initialGame: _favoriteGame,
           initialTopicId: _lastTopicByArea[_selectedArea],
           initialCompletedTopicIds: _completedTopicIds,
           analogyTutor: _analogyTutor,
@@ -409,12 +423,14 @@ Widget build(BuildContext context) {
           paletteMode: _paletteMode,
           initialMascotId: _mascotId,
           initialUniverse: _favoriteUniverse,
+          initialGame: _favoriteGame,
           userAlias: _userAlias,
           userIdentifier: _userIdentifier,
           userLevel: _userLevel,
           streakDays: _streakDays,
           onChangeMascot: (id) => setState(() => _mascotId = id),
-          onChangeUniverse: (u) => setState(() => _favoriteUniverse = u),
+          onChangeUniverse: _changeUniverse,
+          onChangeGame: (game) => _changeUniverse(game.label, game: game),
           onChangePalette: (mode) => setState(() => _paletteMode = mode),
           onOpenThemeSelector: _handleOpenThemeSelector,
           onLogout: _handleLogout,

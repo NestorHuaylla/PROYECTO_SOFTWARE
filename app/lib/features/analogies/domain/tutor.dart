@@ -1,3 +1,4 @@
+import '../../games/domain/game.dart';
 import '../../home/domain/practice.dart';
 
 typedef RouteGenerator = Future<KadirAnalogyRoute> Function({
@@ -17,12 +18,14 @@ class StudyRequest {
   final KadirSyllabusTopic topic;
   final String difficulty;
   final String familiar;
+  final GameChoice? game;
   final KadirStudyFocus focus;
 
   const StudyRequest({
     required this.topic,
     required this.difficulty,
     required this.familiar,
+    this.game,
     required this.focus,
   });
 
@@ -31,7 +34,8 @@ class StudyRequest {
     'tema': topic.title,
     'area': topic.area.name,
     'dificultad': difficulty,
-    'referencia': familiar,
+    'referencia': game?.label ?? familiar,
+    if (game?.rawgId != null) 'videojuego_id': game!.rawgId,
     'enfoque': focus.name,
   };
 }
@@ -125,11 +129,12 @@ class StudyPlan {
   }
 
   // Progreso sigue recibiendo el mismo formato de acordeón.
-  KadirAnalogyRoute asAccordion(String topic) {
+  KadirAnalogyRoute asAccordion(String topic, {int? rawgId}) {
     final last = lessons.last.questions.last;
     return KadirAnalogyRoute(
       topic: topic,
       universe: reference,
+      rawgId: rawgId,
       equivalences: const [],
       storyCards: lessons.map((l) => l.explanation).toList(),
       questionPrompt: last.prompt,

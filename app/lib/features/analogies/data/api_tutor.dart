@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import '../../auth/data/trusted_endpoint.dart';
 import '../domain/tutor.dart';
 
 /// Adaptador para Django. La clave del proveedor de IA nunca va en la app.
@@ -20,16 +21,7 @@ class ApiTutor implements AnalogyTutor {
     String action,
     Map<String, dynamic> data,
   ) async {
-    final localDevelopment =
-        endpoint.scheme == 'http' &&
-        const {
-          'localhost',
-          '127.0.0.1',
-          '10.0.2.2',
-          '::1',
-        }.contains(endpoint.host);
-    if (endpoint.host.isEmpty ||
-        (endpoint.scheme != 'https' && !localDevelopment)) {
+    if (!trustedEndpoint(endpoint)) {
       throw const TutorApiError(
         'Revisa la dirección del tutor en la configuración de la app.',
       );
@@ -63,6 +55,15 @@ class ApiTutor implements AnalogyTutor {
   @override
   Future<StudyPlan> createPlan(StudyRequest request) async {
     final body = await _post('plan', request.toJson());
+    final selected = request.game;
+    if (selected != null &&
+        (body['referencia'] != selected.label ||
+            (body.containsKey('videojuego_id') &&
+                body['videojuego_id'] != selected.rawgId))) {
+      throw const TutorApiError(
+        'El plan corresponde a otro juego. Vuelve a intentarlo.',
+      );
+    }
     return StudyPlan.fromJson(body);
   }
 

@@ -44,7 +44,7 @@ class LocalTutor implements AnalogyTutor {
       }
       return StudyPlan(
         id: t.id,
-        reference: route.universe,
+        reference: request.game?.label ?? route.universe,
         summary: route.formalDefinition,
         rule: route.formulaOrRule,
         lessons: [
@@ -71,7 +71,9 @@ class LocalTutor implements AnalogyTutor {
     }
 
     final example = examples[t.id]!;
-    final reference = referenceFor(request.familiar);
+    final reference = request.game == null
+        ? referenceFor(request.familiar)
+        : 'Videojuegos';
     if (reference == null) {
       throw const FormatException('Referencia desconocida');
     }
@@ -89,7 +91,7 @@ class LocalTutor implements AnalogyTutor {
     };
     return StudyPlan(
       id: t.id,
-      reference: reference,
+      reference: request.game?.label ?? reference,
       summary: t.coreConcept,
       rule: t.formulaOrRule,
       lessons: [
