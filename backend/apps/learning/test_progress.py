@@ -6,6 +6,7 @@ from unittest.mock import patch
 from uuid import uuid4
 
 from django.core.management import call_command
+from django.contrib import admin
 from django.db import connection
 from django.forms import inlineformset_factory
 from django.test import TransactionTestCase
@@ -112,6 +113,37 @@ class ProgresoTests(TransactionTestCase):
         self.exercise.save()
         self.assertEqual(self.client.get(path).data['ejercicios'], [])
         self.assertEqual(self.submit().status_code, 404)
+
+    def test_tema_activo_requiere_un_area_que_flutter_pueda_mostrar(self):
+        formulario = admin.site._registry[Tema].get_form(None)
+        datos = dict(nombre='Prueba', codigo_tema='ejemplo', activo='True', nivel_dificultad=1)
+        for area in ['', 'Matemáticas']:
+            with self.subTest(area=area):
+                self.assertIn('area_curricular', formulario(dict(datos, area_curricular=area)).errors)
+        self.assertTrue(formulario(dict(datos, area_curricular='logicoMatematico')).is_valid())
+
+    def test_admin_puede_cambiar_la_respuesta_correcta_y_permutar_codigos(self):
+        # Reproducir en memoria las dos restricciones del esquema PostgreSQL.
+        with connection.cursor() as cur:
+            cur.execute('CREATE UNIQUE INDEX opcion_correcta_unica ON opcion_ejercicio '
+                        '(id_ejercicio) WHERE es_correcta')
+            cur.execute('CREATE UNIQUE INDEX opcion_por_codigo ON opcion_ejercicio '
+                        '(id_ejercicio, upper(codigo_opcion))')
+        forms = inlineformset_factory(Ejercicio, OpcionEjercicio, formset=OpcionesFormSet,
+                                      fields=['codigo_opcion', 'texto_opcion', 'es_correcta'])
+        datos = {'op-TOTAL_FORMS': 2, 'op-INITIAL_FORMS': 2}
+        for i, letra in enumerate(['A', 'B']):
+            opcion = OpcionEjercicio.objects.create(id_ejercicio=self.exercise, codigo_opcion=letra,
+                                                    texto_opcion=letra, es_correcta=i == 1)
+            datos.update({f'op-{i}-id_opcion': opcion.pk, f'op-{i}-codigo_opcion': letra,
+                          f'op-{i}-texto_opcion': letra, f'op-{i}-es_correcta': str(i == 0)})
+        for primero, segundo in [('A', 'B'), ('B', 'A')]:
+            datos.update({'op-0-codigo_opcion': primero, 'op-1-codigo_opcion': segundo})
+            formset = forms(datos, prefix='op', instance=self.exercise)
+            self.assertTrue(formset.is_valid(), formset.errors)
+            formset.save()
+            self.assertEqual(OpcionEjercicio.objects.get(es_correcta=True).codigo_opcion, primero)
+            self.assertEqual(OpcionEjercicio.objects.filter(es_correcta=False).count(), 1)
 
     def test_admin_bloquea_alternativas_incompletas(self):
         forms = inlineformset_factory(Ejercicio, OpcionEjercicio, formset=OpcionesFormSet,

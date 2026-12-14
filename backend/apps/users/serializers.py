@@ -54,13 +54,18 @@ class RegisterSerializer(serializers.Serializer):
 
     def validate(self, attrs):
         identificador = attrs.get('identificador') or ''
-        es_manual = bool(attrs.get('es_identificador_manual', False))
-        if identificador and es_manual:
-            if Usuario.objects.filter(identificador__iexact=identificador).exists():
-                raise serializers.ValidationError(
-                    {'identificador': 'Este identificador ya está registrado.'}
-                )
+        if not identificador and attrs.get('es_identificador_manual'):
+            raise serializers.ValidationError({'identificador': 'Escribe un identificador válido.'})
+        if identificador and Usuario.objects.filter(identificador__iexact=identificador).exists():
+            raise serializers.ValidationError(
+                {'identificador': 'Este identificador ya está registrado.'}
+            )
         return attrs
+
+    def validate_password(self, value):
+        if not value.strip():
+            raise serializers.ValidationError('La contraseña no puede contener solo espacios.')
+        return value
 
     def validate_alias(self, value):
         limpio = value.strip()

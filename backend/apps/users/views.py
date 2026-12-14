@@ -9,7 +9,6 @@ from django.conf import settings
 from django.contrib.auth.hashers import check_password, make_password
 from django.contrib.sessions.backends.db import SessionStore
 from django.db import IntegrityError, transaction
-from django.db.models import Q
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.permissions import AllowAny
@@ -63,14 +62,7 @@ def _normalizar_base_id(texto):
     return limpio[:38]
 
 
-def _resolver_identificador_unico(alias, preferido=''):
-    candidato = (preferido or '').strip()
-    if candidato:
-        if not candidato.startswith('@'):
-            candidato = f'@{candidato}'
-        if not Usuario.objects.filter(identificador__iexact=candidato).exists():
-            return candidato
-
+def _generar_identificador(alias):
     base = _normalizar_base_id(alias)
     for _ in range(25):
         sufijo = random.randint(100, 999)
@@ -97,10 +89,7 @@ class RegisterView(APIView):
         serializer.is_valid(raise_exception=True)
         datos = serializer.validated_data
 
-        identificador_final = _resolver_identificador_unico(
-            alias=datos['alias'],
-            preferido=datos.get('identificador', ''),
-        )
+        identificador_final = datos.get('identificador') or _generar_identificador(datos['alias'])
 
         try:
             with transaction.atomic():
@@ -155,15 +144,12 @@ class LoginView(APIView):
         password = serializer.validated_data['password']
 
         sin_arroba = identificador.lstrip('@')
-        usuario = (
-            Usuario.objects.filter(
-                Q(identificador__iexact=f'@{sin_arroba}')
-                | Q(identificador__iexact=sin_arroba)
-                | Q(alias__iexact=identificador)
-            )
-            .order_by('id_usuario')
-            .first()
-        )
+        # El identificador de la cuenta siempre tiene prioridad sobre un alias ajeno.
+        usuario = Usuario.objects.filter(identificador__iexact=f'@{sin_arroba}').first()
+        if usuario is None and sin_arroba:
+            usuario = Usuario.objects.filter(identificador__iexact=sin_arroba).first()
+        if usuario is None:
+            usuario = Usuario.objects.filter(alias__iexact=identificador).first()
 
         credenciales_ok = (
             usuario is not None

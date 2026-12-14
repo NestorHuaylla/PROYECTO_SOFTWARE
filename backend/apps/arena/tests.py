@@ -173,12 +173,13 @@ class ArenaTests(TransactionTestCase):
         sala = self.pareja()
         sid = sala['id_sesion']
         self.assertEqual(sala['total_preguntas'], 2)
-        SesionRetoArena.objects.filter(pk=sid).update(fecha_inicio=timezone.now()-timedelta(seconds=23))
-        self.assertEqual(self.jugar(self.a, sala).status_code, 409)
-        actual = self.llamar(self.b, 'inicio/').data['sesion']
-        self.assertEqual(actual['preguntas'][0]['numero_orden'], 2)
-        SesionRetoArena.objects.filter(pk=sid).update(fecha_inicio=timezone.now()-timedelta(seconds=50))
-        final = self.llamar(self.b, f'sesiones/{sid}/').data
+        inicio = sala['fecha_inicio']
+        with patch('apps.arena.service.timezone.now', return_value=inicio + timedelta(seconds=23)):
+            self.assertEqual(self.jugar(self.a, sala).status_code, 409)
+            actual = self.llamar(self.b, 'inicio/').data['sesion']
+            self.assertEqual(actual['preguntas'][0]['numero_orden'], 2)
+        with patch('apps.arena.service.timezone.now', return_value=inicio + timedelta(seconds=50)):
+            final = self.llamar(self.b, f'sesiones/{sid}/').data
         self.assertEqual(final['estado_sesion'], 'FINALIZADA')
         self.assertEqual(final['mis_puntos'], 0)
         self.assertIsNone(final['revision'][0]['elegida'])
@@ -192,8 +193,8 @@ class ArenaTests(TransactionTestCase):
         sala = self.buscar(self.a, contra_bot=True, id_sesion=sid).data
         self.assertTrue(sala['es_oponente_simulado'])
         self.assertEqual(sala['rival'], 'Rival simulado')
-        SesionRetoArena.objects.filter(pk=sid).update(fecha_inicio=timezone.now()-timedelta(seconds=14))
-        self.assertEqual(self.jugar(self.a, sala).data['sesion']['estado_sesion'], 'FINALIZADA')
+        with patch('apps.arena.service.timezone.now', return_value=sala['fecha_inicio'] + timedelta(seconds=14)):
+            self.assertEqual(self.jugar(self.a, sala).data['sesion']['estado_sesion'], 'FINALIZADA')
         self.assertEqual(RespuestaRetoArena.objects.filter(es_respuesta_bot=True).count(), 1)
 
     def test_cancelar_si_el_docente_retira_el_ejercicio(self):
@@ -203,6 +204,44 @@ class ArenaTests(TransactionTestCase):
         self.assertEqual(actual.data['estado_sesion'], 'CANCELADA')
         self.assertEqual(actual.data['preguntas'], [])
         self.assertFalse(RespuestaRetoArena.objects.exists())
+
+    def test_una_edicion_no_cambia_la_pregunta_para_el_segundo_jugador(self):
+        sala = self.pareja()
+        self.jugar(self.a, sala)
+        ejercicio = Ejercicio.objects.get(id_microleccion__id_tema=self.tema)
+        ejercicio.enunciado = 'La nueva pregunta pertenece al siguiente reto'
+        ejercicio.save()
+        actual = self.llamar(self.b, f"sesiones/{sala['id_sesion']}/").data
+        self.assertEqual(actual['estado_sesion'], 'CANCELADA')
+        self.assertEqual(actual['preguntas'], [])
+
+    def test_historial_respeta_resultado_al_editar_o_retirar_pregunta(self):
+        sala = self.pareja()
+        self.jugar(self.a, sala)
+        self.jugar(self.b, sala, 'B')
+        ruta = f"sesiones/{sala['id_sesion']}/"
+        ejercicio = Ejercicio.objects.get(id_microleccion__id_tema=self.tema)
+        ejercicio.enunciado = 'Versión posterior'
+        for visible in [True, False]:
+            ejercicio.activo = visible
+            ejercicio.save()
+            datos = self.llamar(self.a, ruta).data
+            self.assertEqual(datos['mis_puntos'], 12)
+            self.assertEqual(len(datos['revision']), 1)
+            revision = datos['revision'][0]
+            self.assertNotEqual(revision['enunciado'], ejercicio.enunciado)
+            self.assertTrue(revision['es_correcta'])
+            self.assertEqual((revision['elegida'], revision['puntos']), ('A', 12))
+
+    def test_historial_de_tema_eliminado_mantiene_el_marcador(self):
+        sala = self.pareja()
+        self.jugar(self.a, sala)
+        self.jugar(self.b, sala)
+        # PostgreSQL aplica ON DELETE SET NULL al retirar el tema.
+        SesionRetoArena.objects.filter(pk=sala['id_sesion']).update(id_tema=None)
+        item = self.llamar(self.a, 'historial/').data[0]
+        self.assertEqual(item['tema_nombre'], 'Tema retirado')
+        self.assertEqual(item['mis_puntos'], 12)
 
     def test_cambio_de_nivel_en_espera_no_empareja_con_nivel_distinto(self):
         sid = self.buscar(self.a).data['id_sesion']

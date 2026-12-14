@@ -45,6 +45,35 @@ class SesionTests(TransactionTestCase):
         self.assertEqual(self.post('login', dict(self.datos, password='otra')).status_code, 401)
         self.assertEqual(self.post('login', self.datos).status_code, 200)
 
+    def test_registro_rechaza_datos_vacios_y_duplicados_sin_marca_manual(self):
+        for alias, campos in [
+            ('Nube', {'identificador': '@nube', 'password': '      '}),
+            ('Cielo', {'identificador': '@'}),
+            ('Sol', {'identificador': '@LUNA', 'es_identificador_manual': False}),
+        ]:
+            with self.subTest(alias=alias):
+                datos = {**self.datos, 'alias': alias, **campos}
+                self.assertEqual(self.post('register', datos).status_code, 400)
+                self.assertEqual(Usuario.objects.count(), 1)
+
+    def test_registro_automatico_y_acceso_con_alias(self):
+        datos = dict(alias='Luz azul', password='  ejemplo con espacios  ')
+        alta = self.post('register', datos)
+        self.assertEqual(alta.status_code, 201)
+        self.assertTrue(alta.data['usuario']['identificador'].startswith('@luz.azul_'))
+        acceso = self.post('login', dict(username=datos['alias'], password=datos['password']))
+        self.assertEqual(acceso.status_code, 200)
+        self.assertEqual(acceso.data['usuario']['id_usuario'], alta.data['usuario']['id_usuario'])
+
+    def test_identificador_de_acceso_tiene_prioridad_sobre_alias_ajeno(self):
+        Usuario.objects.update(alias='Nube')
+        datos = dict(self.datos, alias='Sol', identificador='@nube', password='otra-clave')
+        self.assertEqual(self.post('register', datos).status_code, 201)
+        for nombre in ['nube', '@NUBE']:
+            respuesta = self.post('login', dict(datos, identificador=nombre))
+            self.assertEqual(respuesta.status_code, 200)
+            self.assertEqual(respuesta.data['usuario']['alias'], 'Sol')
+
     def test_cierre_revoca_ambos_tokens_y_respeta_otro_dispositivo(self):
         otro = self.post('login', self.datos).data['tokens']
         refresh = {'refresh': self.tokens['refresh']}

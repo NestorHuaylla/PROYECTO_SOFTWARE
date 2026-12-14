@@ -101,6 +101,13 @@ def _espera_hasta(sala):
     return sala.fecha_creacion + timedelta(seconds=sala.tiempo_espera_max_seg or 30)
 
 
+def _editada(sala, pregunta):
+    # El panel guarda el ejercicio también al editar sus alternativas.
+    ejercicio = pregunta.id_ejercicio
+    return bool(sala.fecha_inicio and ejercicio and ejercicio.fecha_actualizacion
+                and ejercicio.fecha_actualizacion > sala.fecha_inicio)
+
+
 def _cerrar(sala, ahora, estado):
     sala.estado_sesion = estado
     sala.fecha_cierre = ahora
@@ -154,8 +161,11 @@ def avanzar(sala, preguntas, ahora):
     """Reconstruye el reloj común incluso si ambos teléfonos se desconectaron."""
     if sala.estado_sesion not in ACTIVAS:
         return None, None
-    if not preguntas or any(not p.tiempo_maximo_seg or not _valida(p) or p.id_ejercicio.id_microleccion.id_tema_id != sala.id_tema_id
-                            for p in preguntas):
+    if not preguntas or any(
+        not p.tiempo_maximo_seg or not _valida(p) or _editada(sala, p)
+        or p.id_ejercicio.id_microleccion.id_tema_id != sala.id_tema_id
+        for p in preguntas
+    ):
         _cerrar(sala, ahora, 'CANCELADA')
         return None, None
     if sala.estado_sesion == 'EN_ESPERA':
@@ -295,9 +305,20 @@ def _propia(pregunta, perfil):
     return next((r for r in pregunta.respuestas if r.id_perfil_id == perfil.pk), None)
 
 
-def _revision(pregunta, perfil):
+def _revision(sala, pregunta, perfil):
     ejercicio = pregunta.id_ejercicio
     respuesta = _propia(pregunta, perfil)
+    if not _valida(pregunta) or _editada(sala, pregunta) or not sala.id_tema_id:
+        # Los intentos guardan el código elegido y la evaluación, pero no una
+        # copia del enunciado original. No sustituirlo por una edición posterior.
+        return {
+            'numero_orden': pregunta.numero_orden,
+            'enunciado': f'Pregunta {pregunta.numero_orden} · Versión original no disponible',
+            'elegida': respuesta.respuesta_enviada if respuesta else None,
+            'correcta': 'No disponible', 'es_correcta': bool(respuesta and respuesta.es_correcta),
+            'explicacion': 'El contenido cambió o fue retirado. Se conserva tu resultado.',
+            'puntos': respuesta.puntos_ganados if respuesta else 0,
+        }
     opciones = list(ejercicio.opcionejercicio_set.all())
     correcta = next((o.texto_opcion for o in opciones if o.es_correcta), None)
     elegida = next((o.texto_opcion for o in opciones
@@ -323,7 +344,7 @@ def resumen(sala, perfil):
     rival = sala.puntaje_est_2 if primero else sala.puntaje_est_1
     return {
         'id_sesion': sala.pk, 'codigo_sala': sala.codigo_sala, 'estado_sesion': sala.estado_sesion,
-        'id_tema': sala.id_tema_id, 'tema_nombre': sala.id_tema.nombre,
+        'id_tema': sala.id_tema_id, 'tema_nombre': sala.id_tema.nombre if sala.id_tema_id else 'Tema retirado',
         'nivel_reto': sala.nivel_reto, 'es_oponente_simulado': bot,
         'estudiante_1_alias': alias_1, 'estudiante_2_alias': alias_2,
         'puntaje_est_1': sala.puntaje_est_1, 'puntaje_est_2': sala.puntaje_est_2,
@@ -356,7 +377,7 @@ def estado(sala, perfil, preguntas=None):
             }],
         )
     elif sala.estado_sesion == 'FINALIZADA':
-        data['revision'] = [_revision(p, perfil) for p in preguntas if _valida(p)]
+        data['revision'] = [_revision(sala, p, perfil) for p in preguntas]
     return data
 
 

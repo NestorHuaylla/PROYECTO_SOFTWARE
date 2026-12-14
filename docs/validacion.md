@@ -2,16 +2,31 @@
 
 **Corte del 14 de diciembre de 2026, hora de Lima.** La matriz sigue los apartados 11 y 16 del Plan de Proyecto Corregido. Las mediciones técnicas y las tareas pendientes del piloto se registran por separado.
 
+## Alcance de la revisión de integridad
+
+Se revisaron los 17 RF y los 9 RNF de `Plan_de_Proyecto_CORREGIDO-1.pdf`. Al comenzar, las huellas del código del backend en EC2 coincidían con las de la versión base del repositorio. Esa versión pasó 42 pruebas de Django. Los casos nuevos detectaron defectos de registro, acceso, edición y consulta de retos. **Las correcciones se desplegaron el 14 de diciembre de 2026 a las 11:50, hora de Lima.** La actualización incluyó ocho archivos de backend. No se modificaron la APK, el entorno de configuración ni la base de producción.
+
+Tras reiniciar KADIR se verificaron las huellas de los 68 archivos de backend y los servicios Django, Nginx y PostgreSQL. El catálogo respondió por TLS 1.3 con 12 temas y ninguna clase publicada. Las rutas de perfil, progreso y Arena rechazaron solicitudes anónimas con 401. La conexión WebSocket sin sesión recibió 403. El panel redirigió al acceso y sirvió sus recursos estáticos. Se confirmó el rechazo de áreas vacías y contraseñas de solo espacios en una transacción de lectura. El respaldo de los archivos anteriores se conserva en la EC2 en `~/kadir-respaldos/backend-antes-correcciones-20261214T165055Z.tar.gz`.
+
+| Prioridad | Hallazgo reproducido | Comportamiento verificado con la corrección |
+| --- | --- | --- |
+| Alta · RF01 y RF02 | El registro admitía contraseñas de espacios y podía reemplazar silenciosamente un identificador duplicado. Un alias anterior podía bloquear el inicio de otra cuenta. | Se rechazan entradas vacías y duplicados enviados. El identificador tiene prioridad sobre el alias. Se mantiene la generación automática si se omite el identificador y la opción manual está desactivada. |
+| Alta · RF14 y RF16 | Una pregunta podía cambiar entre dos respuestas. El historial podía mostrar la versión nueva o fallar si el tema ya no existía. | Si el panel cambia el ejercicio después del inicio, la siguiente consulta cancela el reto en curso. Las partidas cerradas conservan el puntaje y la evaluación registrados. Una referencia nula se muestra como «Tema retirado». |
+| Alta · RF17 | Marcar una alternativa como correcta antes de desmarcar la anterior en la base podía provocar un conflicto de unicidad. | La actualización de las alternativas se guarda en una transacción. Se verificaron el cambio de respuesta, el intercambio de letras y la retirada y reactivación del ejercicio. |
+| Media · RF06 y RF17 | El panel permitía activar temas con un área que la app no reconoce. | El administrador ofrece las tres áreas que muestra Flutter y exige una para los temas activos. |
+
+**Límite del historial.** El esquema guarda el código elegido, el acierto y los puntos. Si el contenido cambia o se desactiva, se identifica la versión original como no disponible para evitar atribuir al estudiante el texto nuevo. Una eliminación física en cascada puede borrar el detalle asociado. Para conservar los resultados, desactiva los ejercicios y retira la publicación de las clases desde el panel.
+
 ## Matriz de trazabilidad
 
 | Código | Comprobación y evidencia | Resultado o trabajo pendiente |
 | --- | --- | --- |
-| RF01 | Alta, alias vacío, identificador manual duplicado y hash. `apps.users.tests` | Prueba automatizada aprobada. |
-| RF02 | Credenciales correctas e incorrectas, integración PostgreSQL | Aprobado en el ensayo. |
+| RF01 | Alta, campos vacíos, duplicados con y sin marca manual, contraseña con hash. `apps.users.tests` | Corrección probada y desplegada. |
+| RF02 | Credenciales correctas e incorrectas, alias e identificador de cuentas distintas | Corrección probada y desplegada. |
 | RF03 | Dos sesiones, renovación, revocación y salida sin conexión. `apps.users.tests`, `session_test.dart` | Revocación confirmada con red. Sin red solo se confirma la salida local. |
 | RF04 | Perfil con alias, nivel, XP, racha y zona. `session_test.dart`, `apps.users.tests` | Datos verificados en API y widget. |
 | RF05 | Guardar la zona y bloquear su cambio durante la búsqueda. `apps.arena.tests` | Aprobado sin GPS. |
-| RF06 | Área y nivel en temario, reanudación. `learning_test.dart` | Catálogo de 12 temas accesible por HTTPS. |
+| RF06 | Área y nivel en temario, reanudación. `learning_test.dart` | Doce temas por HTTPS, cuatro por área. Todos de nivel 1. Falta probar el catálogo con contenido de varios niveles. |
 | RF07 | Microlecciones publicadas y ejercicios activos. `apps.learning.test_progress` | Filtro aprobado. Doce borradores esperan revisión docente. |
 | RF08 | Reenvío del mismo intento en PostgreSQL y aislamiento. `test_progress` y ensayo | Se registra una sola recompensa. |
 | RF09 | Corrección y explicación vinculada al ejercicio. `test_progress` | API verificada. Revisar pertinencia con el docente. |
@@ -19,10 +34,10 @@
 | RF11 | Dos aciertos, 140 a 150 XP y nivel 2. Cierre de 10 retos | Una recompensa por evento. |
 | RF12 | Repetición el mismo día, día consecutivo y día omitido en Lima | Rachas de 3 y 1 día verificadas en PostgreSQL. |
 | RF13 | Veinte clientes, diez parejas, exclusión por nivel, tema y zona | Emparejamiento concurrente verificado. |
-| RF14 | Servidor controla reloj, orden y marcador. `apps.arena.tests` y ensayo | Cierre correcto de 10 partidas y rechazo de respuestas tardías. |
+| RF14 | Servidor controla reloj, orden y marcador. `apps.arena.tests` y ensayo | Cierre de 10 partidas y rechazo de envíos tardíos. Cancelación por edición probada en la copia aislada. |
 | RF15 | Espera, aceptación e identificación del simulado. `arena_test.dart`, `apps.arena.tests` | Pruebas aprobadas. Falta observación en piloto. |
-| RF16 | Ambos puntajes, revisión e historial. `arena_test.dart`, `apps.arena.tests` | Coincidencia del marcador en el ensayo. |
-| RF17 | Django Admin, formularios con opciones incompletas y cambios en catálogo | Validaciones probadas. Falta alta privada del primer administrador y revisión del banco. |
+| RF16 | Ambos puntajes, revisión e historial. `arena_test.dart`, `apps.arena.tests` | Marcador y resultado de partidas previas verificados después de editar la pregunta. |
+| RF17 | Django Admin, formularios con opciones incompletas y cambios en catálogo | Panel probado con PostgreSQL aislado. Falta el primer administrador real y la revisión docente. |
 | RNF01 | TLS 1.3, verificación del certificado en Dart, contraseña con hash, HTTPS/WSS | Certificado privado de piloto. Renovar o reemplazar antes de su vencimiento. |
 | RNF02 | Acceso a perfil y Arena sin sesión, rol incorrecto, sesiones ajenas y administración | API privada devuelve 401 sin JWT. WebSocket anónimo rechazado con 403. Verificar con el rol de administrador en el piloto. |
 | RNF03 | Zona manual, alias sin credenciales del rival, manifiesto Android | Sin permiso de ubicación. |
@@ -35,23 +50,25 @@
 
 ## Evidencia de la versión 1.0.1
 
-El análisis de Dart quedó sin incidencias. Pasaron 40 pruebas de Flutter y 42 de Django. La verificación de dependencias de Python no detectó conflictos.
+El análisis de Dart quedó sin incidencias. Pasaron 40 pruebas de Flutter y 50 pruebas de Django con las correcciones locales. La verificación de dependencias de Python no detectó conflictos. Las pruebas de Groq y RAWG emplean respuestas simuladas. No verifican las cuotas ni la disponibilidad de los proveedores.
 
 - El Samsung SM-A217M, Android 12, con pantalla de 720 × 1600, aceptó la actualización desde KADIR 1.0.0 sin desinstalarla. Se verificaron el paquete `com.example.app`, el código de versión 2 y el arranque de `MainActivity`. El proceso siguió activo. En la última consulta la aplicación estaba en segundo plano o el teléfono estaba bloqueado. No se confirmó visualmente su legibilidad.
 - La APK ARM64 usa la firma de desarrollo del proyecto. La comprobación de firma v2 fue satisfactoria. El manifiesto bloquea el tráfico en claro. Se verificó la presencia de la URL HTTPS y del certificado público esperado, así como la ausencia de la URL HTTP anterior en el código Dart compilado.
-- SHA-256 de la APK de piloto `ccfbb66f002f55240251783f5c8495aa0e25ff56ad491e1b81923195842d9228`.
+- SHA-256 idéntico en el archivo del proyecto y en el paquete instalado en el Samsung, `ccfbb66f002f55240251783f5c8495aa0e25ff56ad491e1b81923195842d9228`.
 - Huella SHA-256 del certificado TLS de piloto `576ed6e3074144b795f0d13e2e54b2f66c6c21a80031beeb210ae45eebc38f0b`. El certificado vence el 12 de junio de 2027. El servidor de la prueba usa una IP, sin subdominios y sin precarga HSTS. Las dos advertencias de Django sobre HSTS deben reevaluarse si se adopta un dominio.
 
 ## Ensayo de integración
 
 Se usó la EC2 de KADIR con Amazon Linux 2023, arquitectura ARM64, PostgreSQL 15, Python 3.12 y un proceso ASGI. Se levantó un proceso de ensayo solo en la interfaz local con un puerto asignado por el sistema. Se usó el esquema de instalación nueva, migraciones de Django y datos sintéticos separados de los registros públicos. La limpieza retiró el esquema y se confirmó que no quedan esquemas de ensayo.
 
-| Operación | Muestras | Percentil 95 | Dentro de la meta |
-| --- | ---: | ---: | ---: |
-| Catálogo | 60 | 333 ms | 60/60 |
-| Perfil | 60 | 321 ms | 60/60 |
-| Progreso | 60 | 405 ms | 60/60 |
-| Aviso WebSocket de Arena | 20 | 452 ms | 20/20 |
+Se repitió el ensayo con el código de la versión desplegada y con el código corregido en dos esquemas de prueba independientes. La versión corregida espera a que estén conectados los veinte clientes antes del primer envío y verifica el cierre del canal al salir de la cuenta. Se registran los resultados de cada ejecución sin inferir una mejora causal de rendimiento.
+
+| Operación | Muestras por ejecución | P95 versión base | P95 con correcciones | Dentro de la meta con correcciones |
+| --- | ---: | ---: | ---: | ---: |
+| Catálogo | 60 | 338 ms | 333 ms | 60/60 |
+| Perfil | 60 | 364 ms | 318 ms | 60/60 |
+| Progreso | 60 | 430 ms | 474 ms | 60/60 |
+| Aviso WebSocket de Arena | 20 | 456 ms | 293 ms | 20/20 |
 
 Las tres primeras pruebas realizaron tres tandas de veinte consultas concurrentes. Para Arena, diez parejas respondieron una pregunta común. Se midió desde el envío de la respuesta hasta recibir el aviso en el otro cliente. La medición excluye el tiempo humano y el redibujado de pantalla. La comunicación se realizó por HTTP y WebSocket en loopback. La comprobación independiente de HTTPS y rechazo de WSS anónimo se hizo desde la estación de desarrollo contra la EC2.
 

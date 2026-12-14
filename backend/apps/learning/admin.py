@@ -1,6 +1,8 @@
 from django.contrib import admin
 from django.core.exceptions import ValidationError
-from django.forms import BaseInlineFormSet, ModelForm
+from django.db import transaction
+from django.forms import BaseInlineFormSet, ChoiceField, ModelForm
+from .tutor_catalog import AREAS
 
 from .models import (
     Tema,
@@ -13,6 +15,19 @@ from .models import (
 
 
 class OpcionesFormSet(BaseInlineFormSet):
+    @transaction.atomic
+    def save(self, commit=True):
+        if commit and self.instance.pk and self.is_valid():
+            # Django guarda las filas en orden. Liberar primero solo los valores
+            # que van a cambiar evita colisiones con los dos índices únicos.
+            modificadas = [f.instance.pk for f in self.initial_forms
+                           if f.has_changed() or f.cleaned_data.get('DELETE')]
+            if modificadas:
+                self.get_queryset().filter(pk__in=modificadas).update(
+                    codigo_opcion=None, es_correcta=False,
+                )
+        return super().save(commit=commit)
+
     def clean(self):
         super().clean()
         if any(self.errors):
@@ -45,8 +60,27 @@ class OpcionEjercicioInline(admin.TabularInline):
     extra = 4
 
 
+class TemaForm(ModelForm):
+    area_curricular = ChoiceField(
+        label='Área curricular', required=False,
+        choices=[('', 'Seleccionar área'), (AREAS['lm'], 'Lógico Matemático'),
+                 (AREAS['cl'], 'Comprensión Lectora'), (AREAS['ci'], 'Ciencias')],
+    )
+
+    class Meta:
+        model = Tema
+        fields = '__all__'
+
+    def clean(self):
+        datos = super().clean()
+        if datos.get('activo') and not datos.get('area_curricular') and 'area_curricular' not in self.errors:
+            self.add_error('area_curricular', 'Elige el área para que la app pueda mostrar el tema.')
+        return datos
+
+
 @admin.register(Tema)
 class TemaAdmin(admin.ModelAdmin):
+    form = TemaForm
     list_display = ('id_tema', 'codigo_tema', 'nombre', 'area_curricular', 'nivel_dificultad',
                     'revisado_docente', 'activo')
     search_fields = ('nombre', 'codigo_tema', 'area_curricular')
