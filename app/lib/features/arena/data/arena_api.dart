@@ -39,33 +39,16 @@ class ArenaApi {
 
   Future<dynamic> _request(String path, {Data? data, bool put = false}) async {
     final url = _url(path);
-    final key = token();
-    if (key == null) {
-      throw const ArenaError('Inicia sesión para entrar a Arena.', 401);
-    }
-    final connection = client ?? http.Client();
     try {
-      final req =
-          http.Request(
-              data == null
-                  ? 'GET'
-                  : put
-                  ? 'PUT'
-                  : 'POST',
-              url,
-            )
-            ..followRedirects = false
-            ..headers.addAll({
-              'Authorization': 'Bearer $key',
-              'Content-Type': 'application/json; charset=utf-8',
-              'Accept': 'application/json',
-            });
-      if (data != null) req.bodyBytes = utf8.encode(jsonEncode(data));
-      final res = await connection
-          .send(req)
-          .then(http.Response.fromStream)
-          .timeout(const Duration(seconds: 8));
-      if (key != token() || res.statusCode == 401 || res.statusCode == 403) {
+      final res = await AuthService.authorized(
+        url,
+        token: token,
+        method: data == null ? 'GET' : (put ? 'PUT' : 'POST'),
+        data: data,
+        client: client,
+        timeout: const Duration(seconds: 8),
+      );
+      if (res.statusCode == 401 || res.statusCode == 403) {
         throw const ArenaError(
           'Tu sesión no permite acceder al reto. Vuelve a iniciar sesión.',
           401,
@@ -96,8 +79,6 @@ class ArenaApi {
       rethrow;
     } catch (_) {
       throw const ArenaError('No hay conexión con Arena. Vuelve a intentarlo.');
-    } finally {
-      if (client == null) connection.close();
     }
   }
 

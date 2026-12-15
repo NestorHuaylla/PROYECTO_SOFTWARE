@@ -1,6 +1,10 @@
 import 'dart:math' as math;
 import 'dart:ui';
+
 import 'package:flutter/material.dart';
+
+import '../../../../core/widgets/kadir_motion.dart';
+import 'section_header.dart';
 import 'home_screen.dart'; // Reutiliza KadirPaletteMode y KadirPalette
 
 import '../../domain/practice.dart';
@@ -25,22 +29,19 @@ class KadirAreaInfo {
       id: KadirAreaId.logicoMatematico,
       indexLabel: '01',
       name: 'Lógico Matemático',
-      description:
-          'Domina fracciones, ecuaciones lineales, proporcionalidad y geometría con analogías interactivas.',
+      description: 'Domina fracciones, ecuaciones lineales, proporcionalidad y geometría con analogías interactivas.',
     ),
     KadirAreaInfo(
       id: KadirAreaId.comprensionLectora,
       indexLabel: '02',
       name: 'Comprensión Lectora',
-      description:
-          'Identifica idea principal, intención del autor, inferencias y conectores lógicos sin lectura pasiva.',
+      description: 'Identifica idea principal, intención del autor, inferencias y conectores lógicos sin lectura pasiva.',
     ),
     KadirAreaInfo(
       id: KadirAreaId.ciencias,
       indexLabel: '03',
       name: 'Ciencias',
-      description:
-          'Comprende reacciones, fuerzas, células y energía conectando causa y efecto con tus universos favoritos.',
+      description: 'Comprende reacciones, fuerzas, células y energía conectando causa y efecto con tus universos favoritos.',
     ),
   ];
 }
@@ -49,10 +50,7 @@ class _AreaVisualColors {
   final Color primary;
   final Color secondary;
 
-  const _AreaVisualColors({
-    required this.primary,
-    required this.secondary,
-  });
+  const _AreaVisualColors({required this.primary, required this.secondary});
 
   static _AreaVisualColors resolve(KadirPaletteMode mode, KadirAreaId area) {
     switch (mode) {
@@ -147,17 +145,6 @@ class KadirModesScreen extends StatelessWidget {
     this.onOpenProfile,
   });
 
-  String get _initials {
-    final parts = userAlias
-        .trim()
-        .split(RegExp(r'\s+'))
-        .where((p) => p.isNotEmpty)
-        .toList();
-    if (parts.isEmpty) return 'EK';
-    if (parts.length == 1) return parts.first[0].toUpperCase();
-    return '${parts[0][0]}${parts[1][0]}'.toUpperCase();
-  }
-
   @override
   Widget build(BuildContext context) {
     final palette = KadirPalette.fromMode(paletteMode);
@@ -167,9 +154,7 @@ class KadirModesScreen extends StatelessWidget {
       body: Stack(
         children: [
           // Capa 0: Fondo atmosférico sincronizado a la paleta global
-          Positioned.fill(
-            child: _ModesAmbientBackdrop(palette: palette),
-          ),
+          Positioned.fill(child: _ModesAmbientBackdrop(palette: palette)),
 
           // Capa 1: Contenido seguro y 100% adaptable
           SafeArea(
@@ -179,6 +164,24 @@ class KadirModesScreen extends StatelessWidget {
                 final isCompactHeight = constraints.maxHeight < 660;
                 final hPadding = isWide ? 32.0 : 16.0;
                 final vPadding = isCompactHeight ? 10.0 : 16.0;
+
+                Widget areaCard(KadirAreaInfo area) => KadirReveal(
+                  delay: Duration(milliseconds: 100 + area.id.index * 65),
+                  child: _AreaModeCard(
+                    area: area,
+                    paletteMode: paletteMode,
+                    palette: palette,
+                    progressPercent: (areaProgress[area.id] ?? 0).clamp(0, 100),
+                    isSelected: selectedArea == area.id,
+                    isVerticalLayout:
+                        isWide ||
+                        constraints.maxWidth <
+                            255 *
+                                MediaQuery.textScalerOf(context).scale(14) /
+                                14,
+                    onTap: () => onSelectArea?.call(area.id),
+                  ),
+                );
 
                 return Center(
                   child: ConstrainedBox(
@@ -192,7 +195,14 @@ class KadirModesScreen extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           // 1. CABECERA UNIFICADA
-                          _buildHeader(context, palette),
+                          KadirSectionHeader(
+                            palette: palette,
+                            userAlias: userAlias,
+                            streakDays: streakDays,
+                            onBack: onBackToHome,
+                            onOpenProgress: onOpenProgress,
+                            onOpenProfile: onOpenProfile,
+                          ),
 
                           SizedBox(height: isCompactHeight ? 14 : 22),
 
@@ -210,111 +220,29 @@ class KadirModesScreen extends StatelessWidget {
 
                           SizedBox(height: isCompactHeight ? 12 : 18),
 
-                          // 3. TARJETAS DE LAS 3 ÁREAS (Horizontal en móvil / 3 columnas en tablet-PC)
                           Expanded(
-                            child: LayoutBuilder(
-                              builder: (context, bodyConstraints) {
-                                if (isWide) {
-                                  final cardHeight = bodyConstraints.maxHeight
-                                      .clamp(380.0, 468.0);
-                                  return SingleChildScrollView(
-                                    physics: const BouncingScrollPhysics(),
-                                    child: ConstrainedBox(
-                                      constraints: BoxConstraints(
-                                        minHeight: bodyConstraints.maxHeight,
+                            child: SingleChildScrollView(
+                              child: isWide
+                                  ? IntrinsicHeight(
+                                      child: Row(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.stretch,
+                                        spacing: 18,
+                                        children: [
+                                          for (final area in KadirAreaInfo.all)
+                                            Expanded(child: areaCard(area)),
+                                        ],
                                       ),
-                                      child: Center(
-                                        child: SizedBox(
-                                          height: cardHeight,
-                                          child: Row(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.stretch,
-                                            children: List.generate(
-                                              KadirAreaInfo.all.length,
-                                              (i) {
-                                                final area =
-                                                    KadirAreaInfo.all[i];
-                                                return Expanded(
-                                                  child: Padding(
-                                                    padding: EdgeInsets.only(
-                                                      left: i == 0 ? 0 : 18,
-                                                    ),
-                                                    child: _AreaModeCard(
-                                                      area: area,
-                                                      paletteMode: paletteMode,
-                                                      palette: palette,
-                                                      progressPercent:
-                                                          (areaProgress[area.id] ??
-                                                                  0)
-                                                              .clamp(0, 100),
-                                                      isSelected:
-                                                          selectedArea ==
-                                                              area.id,
-                                                      isVerticalLayout: true,
-                                                      onTap: () => onSelectArea
-                                                          ?.call(area.id),
-                                                    ),
-                                                  ),
-                                                );
-                                              },
-                                            ),
-                                          ),
-                                        ),
-                                      ),
+                                    )
+                                  : Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
+                                      spacing: 12,
+                                      children: [
+                                        for (final area in KadirAreaInfo.all)
+                                          areaCard(area),
+                                      ],
                                     ),
-                                  );
-                                }
-
-                                // Móvil: lista segura con altura mínima cómoda y scroll si la pantalla es muy pequeña
-                                final double mobileCardHeight =
-                                    ((bodyConstraints.maxHeight - 28) / 3)
-                                        .clamp(148.0, 192.0);
-
-                                return SingleChildScrollView(
-                                  physics: const BouncingScrollPhysics(),
-                                  child: ConstrainedBox(
-                                    constraints: BoxConstraints(
-                                      minHeight: bodyConstraints.maxHeight,
-                                    ),
-                                    child: Column(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.center,
-                                      children: List.generate(
-                                        KadirAreaInfo.all.length,
-                                        (i) {
-                                          final area = KadirAreaInfo.all[i];
-                                          return Padding(
-                                            padding: EdgeInsets.only(
-                                              bottom: i ==
-                                                      KadirAreaInfo.all.length -
-                                                          1
-                                                  ? 4
-                                                  : 12,
-                                            ),
-                                            child: SizedBox(
-                                              height: mobileCardHeight,
-                                              child: _AreaModeCard(
-                                                area: area,
-                                                paletteMode: paletteMode,
-                                                palette: palette,
-                                                progressPercent:
-                                                    (areaProgress[area.id] ??
-                                                            0)
-                                                        .clamp(0, 100),
-                                                isSelected:
-                                                    selectedArea == area.id,
-                                                isVerticalLayout: false,
-                                                onTap: () => onSelectArea
-                                                    ?.call(area.id),
-                                              ),
-                                            ),
-                                          );
-                                        },
-                                      ),
-                                    ),
-                                  ),
-                                );
-                              },
                             ),
                           ),
                         ],
@@ -327,104 +255,6 @@ class KadirModesScreen extends StatelessWidget {
           ),
         ],
       ),
-    );
-  }
-
-  Widget _buildHeader(BuildContext context, KadirPalette palette) {
-    final pillBg = palette.isDark
-        ? _alpha(palette.surface, 0.78)
-        : _alpha(Colors.white, 0.84);
-
-    return Row(
-      children: [
-        // Botón Volver al Inicio
-        Flexible(
-          child: _ModesGlassPill(
-            onTap: onBackToHome ?? () => Navigator.maybePop(context),
-            backgroundColor: pillBg,
-            borderColor: palette.glassBorder,
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  Icons.arrow_back_rounded,
-                  size: 16,
-                  color: palette.textMain,
-                ),
-                const SizedBox(width: 6),
-                Flexible(
-                  child: Text(
-                    'Volver al Inicio',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w700,
-                      color: palette.textMain,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(width: 10),
-
-        // Racha diaria + Perfil
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _ModesGlassPill(
-              onTap: onOpenProgress,
-              backgroundColor: pillBg,
-              borderColor: palette.glassBorder,
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    Icons.local_fire_department_rounded,
-                    size: 16,
-                    color: palette.accent,
-                  ),
-                  const SizedBox(width: 5),
-                  Text(
-                    '$streakDays días',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      color: palette.textMain,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 8),
-            _ModesGlassPill(
-              onTap: onOpenProfile,
-              backgroundColor: pillBg,
-              borderColor: palette.glassBorder,
-              borderRadius: 999,
-              padding: EdgeInsets.zero,
-              child: SizedBox(
-                width: 40,
-                height: 40,
-                child: Center(
-                  child: Text(
-                    _initials,
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w800,
-                      color: palette.textMain,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ],
     );
   }
 }
@@ -456,6 +286,10 @@ class _AreaModeCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final areaColors = _AreaVisualColors.resolve(paletteMode, area.id);
     final radius = isVerticalLayout ? 24.0 : 20.0;
+    final artworkWidth = (MediaQuery.sizeOf(context).width * .28).clamp(
+      78.0,
+      122.0,
+    );
 
     final stageGradient = LinearGradient(
       begin: Alignment.topLeft,
@@ -501,95 +335,68 @@ class _AreaModeCard extends StatelessWidget {
     final contentBox = Padding(
       padding: EdgeInsets.symmetric(
         horizontal: isVerticalLayout ? 20 : 14,
-        vertical: isVerticalLayout ? 18 : 12,
+        vertical: isVerticalLayout ? 20 : 16,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           // Bloque superior: Índice + % dominio + Título + Descripción
-          Flexible(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
-                  children: [
-                    Text(
-                      area.indexLabel,
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 0.6,
-                        color: areaColors.primary,
-                      ),
-                    ),
-                    const Spacer(),
-                    Text(
-                      '$progressPercent% dominio',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        color: palette.textMuted,
-                      ),
-                    ),
-                  ],
+          Row(
+            children: [
+              Text(
+                area.indexLabel,
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 0.6,
+                  color: areaColors.primary,
                 ),
-                const SizedBox(height: 5),
-                Text(
-                  area.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: isVerticalLayout ? 18.5 : 16,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -0.2,
-                    color: palette.textMain,
-                  ),
+              ),
+              const Spacer(),
+              Text(
+                '$progressPercent% dominio',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: palette.textMuted,
                 ),
-                const SizedBox(height: 4),
-                Flexible(
-                  child: Text(
-                    area.description,
-                    maxLines: isVerticalLayout ? 3 : 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: isVerticalLayout ? 12.5 : 11.5,
-                      height: 1.35,
-                      color: palette.textMuted,
-                    ),
-                  ),
-                ),
-              ],
+              ),
+            ],
+          ),
+          const SizedBox(height: 5),
+          Text(
+            area.name,
+            style: TextStyle(
+              fontSize: isVerticalLayout ? 18.5 : 16,
+              fontWeight: FontWeight.w800,
+              letterSpacing: -0.2,
+              color: palette.textMain,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            area.description,
+            style: TextStyle(
+              fontSize: isVerticalLayout ? 12.5 : 11.5,
+              height: 1.35,
+              color: palette.textMuted,
             ),
           ),
 
-          const SizedBox(height: 8),
+          const SizedBox(height: 16),
 
           // Bloque inferior: Barra de dominio + CTA "Entrar a estudiar →"
           Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(999),
-                child: Container(
-                  height: 6,
-                  color: palette.isDark
-                      ? _alpha(const Color(0xFF94C5FF), 0.14)
-                      : _alpha(areaColors.primary, 0.14),
-                  alignment: Alignment.centerLeft,
-                  child: FractionallySizedBox(
-                    widthFactor: (progressPercent / 100.0).clamp(0.0, 1.0),
-                    child: Container(
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(999),
-                        gradient: LinearGradient(
-                          colors: [areaColors.primary, areaColors.secondary],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
+              KadirProgressBar(
+                value: progressPercent / 100,
+                height: 6,
+                colors: [areaColors.primary, areaColors.secondary],
+                track: palette.isDark
+                    ? _alpha(const Color(0xFF94C5FF), 0.14)
+                    : _alpha(areaColors.primary, 0.14),
               ),
               const SizedBox(height: 9),
               Row(
@@ -597,8 +404,6 @@ class _AreaModeCard extends StatelessWidget {
                   Expanded(
                     child: Text(
                       'Entrar a estudiar',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: 12.5,
                         fontWeight: FontWeight.w800,
@@ -652,23 +457,35 @@ class _AreaModeCard extends StatelessWidget {
                 ],
               ),
               child: Stack(
+                fit: StackFit.passthrough,
                 children: [
                   if (isVerticalLayout)
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Expanded(flex: 52, child: artworkBox),
-                        Expanded(flex: 48, child: contentBox),
+                        SizedBox(
+                          height: MediaQuery.sizeOf(context).width >= 820
+                              ? 210
+                              : 116,
+                          child: artworkBox,
+                        ),
+                        contentBox,
                       ],
                     )
-                  else
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        SizedBox(width: 118, child: artworkBox),
-                        Expanded(child: contentBox),
-                      ],
+                  else ...[
+                    Positioned(
+                      top: 0,
+                      bottom: 0,
+                      left: 0,
+                      width: artworkWidth,
+                      child: artworkBox,
                     ),
+                    Padding(
+                      padding: EdgeInsets.only(left: artworkWidth),
+                      child: contentBox,
+                    ),
+                  ],
 
                   // Arista superior cromática
                   Positioned(
@@ -754,14 +571,27 @@ class _AreaArtworkPainter extends CustomPainter {
       ..strokeWidth = 1.0;
     for (int i = -2; i <= 2; i++) {
       final dy = c.dy + i * (u * 0.36);
-      canvas.drawLine(Offset(c.dx - u * 1.05, dy), Offset(c.dx + u * 1.05, dy), gridPaint);
+      canvas.drawLine(
+        Offset(c.dx - u * 1.05, dy),
+        Offset(c.dx + u * 1.05, dy),
+        gridPaint,
+      );
       final dx = c.dx + i * (u * 0.45);
-      canvas.drawLine(Offset(dx, c.dy - u * 0.85), Offset(dx, c.dy + u * 0.85), gridPaint);
+      canvas.drawLine(
+        Offset(dx, c.dy - u * 0.85),
+        Offset(dx, c.dy + u * 0.85),
+        gridPaint,
+      );
     }
 
     final curve = Path()
       ..moveTo(c.dx - u * 1.0, c.dy + u * 0.58)
-      ..quadraticBezierTo(c.dx - u * 0.1, c.dy - u * 0.55, c.dx + u * 1.0, c.dy - u * 0.48);
+      ..quadraticBezierTo(
+        c.dx - u * 0.1,
+        c.dy - u * 0.55,
+        c.dx + u * 1.0,
+        c.dy - u * 0.48,
+      );
     canvas.drawPath(
       curve,
       Paint()
@@ -796,11 +626,23 @@ class _AreaArtworkPainter extends CustomPainter {
       ..strokeWidth = 1.4
       ..color = _alpha(Colors.white, 0.82);
     canvas.drawPath(poly, edgePaint);
-    canvas.drawLine(Offset(c.dx, c.dy - u * 0.78), Offset(c.dx, c.dy + u * 0.72), edgePaint);
-    canvas.drawLine(Offset(c.dx - u * 0.64, c.dy - u * 0.24), Offset(c.dx + u * 0.64, c.dy - u * 0.24), edgePaint);
+    canvas.drawLine(
+      Offset(c.dx, c.dy - u * 0.78),
+      Offset(c.dx, c.dy + u * 0.72),
+      edgePaint,
+    );
+    canvas.drawLine(
+      Offset(c.dx - u * 0.64, c.dy - u * 0.24),
+      Offset(c.dx + u * 0.64, c.dy - u * 0.24),
+      edgePaint,
+    );
 
     // Nodo acento
-    canvas.drawCircle(Offset(c.dx + u * 0.78, c.dy - u * 0.38), u * 0.11, Paint()..color = accent);
+    canvas.drawCircle(
+      Offset(c.dx + u * 0.78, c.dy - u * 0.38),
+      u * 0.11,
+      Paint()..color = accent,
+    );
   }
 
   void _paintReadingBook(Canvas canvas, Offset c, double u) {
@@ -822,10 +664,7 @@ class _AreaArtworkPainter extends CustomPainter {
         ..lineTo(pt.dx, pt.dy + d)
         ..lineTo(pt.dx - d * 0.85, pt.dy)
         ..close();
-      canvas.drawPath(
-        diamond,
-        Paint()..color = pt == p2 ? accent : secondary,
-      );
+      canvas.drawPath(diamond, Paint()..color = pt == p2 ? accent : secondary);
     }
 
     // Libro abierto isométrico
@@ -849,7 +688,8 @@ class _AreaArtworkPainter extends CustomPainter {
     );
     canvas.drawPath(
       rightPage,
-      Paint()..color = isDark ? const Color(0xFF283554) : const Color(0xFFF6F8FC),
+      Paint()
+        ..color = isDark ? const Color(0xFF283554) : const Color(0xFFF6F8FC),
     );
 
     final borderPaint = Paint()
@@ -895,15 +735,28 @@ class _AreaArtworkPainter extends CustomPainter {
       ..lineTo(c.dx + u * 0.22, c.dy - u * 0.74)
       ..lineTo(c.dx + u * 0.22, c.dy - u * 0.28)
       ..lineTo(c.dx + u * 0.66, c.dy + u * 0.62)
-      ..quadraticBezierTo(c.dx + u * 0.70, c.dy + u * 0.74, c.dx + u * 0.54, c.dy + u * 0.74)
+      ..quadraticBezierTo(
+        c.dx + u * 0.70,
+        c.dy + u * 0.74,
+        c.dx + u * 0.54,
+        c.dy + u * 0.74,
+      )
       ..lineTo(c.dx - u * 0.54, c.dy + u * 0.74)
-      ..quadraticBezierTo(c.dx - u * 0.70, c.dy + u * 0.74, c.dx - u * 0.66, c.dy + u * 0.62)
+      ..quadraticBezierTo(
+        c.dx - u * 0.70,
+        c.dy + u * 0.74,
+        c.dx - u * 0.66,
+        c.dy + u * 0.62,
+      )
       ..lineTo(c.dx - u * 0.22, c.dy - u * 0.28)
       ..close();
 
     canvas.drawPath(
       flask,
-      Paint()..color = isDark ? _alpha(Colors.white, 0.10) : _alpha(Colors.white, 0.78),
+      Paint()
+        ..color = isDark
+            ? _alpha(Colors.white, 0.10)
+            : _alpha(Colors.white, 0.78),
     );
 
     // Líquido energético dentro del matraz
@@ -911,9 +764,19 @@ class _AreaArtworkPainter extends CustomPainter {
       ..moveTo(c.dx - u * 0.34, c.dy + u * 0.06)
       ..lineTo(c.dx + u * 0.34, c.dy + u * 0.06)
       ..lineTo(c.dx + u * 0.60, c.dy + u * 0.62)
-      ..quadraticBezierTo(c.dx + u * 0.62, c.dy + u * 0.70, c.dx + u * 0.50, c.dy + u * 0.70)
+      ..quadraticBezierTo(
+        c.dx + u * 0.62,
+        c.dy + u * 0.70,
+        c.dx + u * 0.50,
+        c.dy + u * 0.70,
+      )
       ..lineTo(c.dx - u * 0.50, c.dy + u * 0.70)
-      ..quadraticBezierTo(c.dx - u * 0.62, c.dy + u * 0.70, c.dx - u * 0.60, c.dy + u * 0.62)
+      ..quadraticBezierTo(
+        c.dx - u * 0.62,
+        c.dy + u * 0.70,
+        c.dx - u * 0.60,
+        c.dy + u * 0.62,
+      )
       ..close();
 
     canvas.drawPath(
@@ -936,9 +799,21 @@ class _AreaArtworkPainter extends CustomPainter {
     );
 
     // Burbujas / partículas
-    canvas.drawCircle(Offset(c.dx - u * 0.12, c.dy + u * 0.36), u * 0.08, Paint()..color = Colors.white);
-    canvas.drawCircle(Offset(c.dx + u * 0.16, c.dy + u * 0.46), u * 0.06, Paint()..color = accent);
-    canvas.drawCircle(Offset(c.dx + u * 0.04, c.dy - u * 0.90), u * 0.07, Paint()..color = primary);
+    canvas.drawCircle(
+      Offset(c.dx - u * 0.12, c.dy + u * 0.36),
+      u * 0.08,
+      Paint()..color = Colors.white,
+    );
+    canvas.drawCircle(
+      Offset(c.dx + u * 0.16, c.dy + u * 0.46),
+      u * 0.06,
+      Paint()..color = accent,
+    );
+    canvas.drawCircle(
+      Offset(c.dx + u * 0.04, c.dy - u * 0.90),
+      u * 0.07,
+      Paint()..color = primary,
+    );
   }
 
   @override
@@ -998,44 +873,6 @@ class _ModesAmbientBackdrop extends StatelessWidget {
           ),
         ),
       ],
-    );
-  }
-}
-
-class _ModesGlassPill extends StatelessWidget {
-  final VoidCallback? onTap;
-  final Color backgroundColor;
-  final Color borderColor;
-  final double borderRadius;
-  final EdgeInsetsGeometry padding;
-  final Widget child;
-
-  const _ModesGlassPill({
-    required this.onTap,
-    required this.backgroundColor,
-    required this.borderColor,
-    required this.padding,
-    required this.child,
-    this.borderRadius = 16,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(borderRadius),
-        child: Container(
-          padding: padding,
-          decoration: BoxDecoration(
-            color: backgroundColor,
-            borderRadius: BorderRadius.circular(borderRadius),
-            border: Border.all(color: borderColor, width: 1.2),
-          ),
-          child: child,
-        ),
-      ),
     );
   }
 }

@@ -1,8 +1,11 @@
 import 'dart:ui';
+
 import 'package:flutter/material.dart';
+
 import '../../../games/domain/game.dart';
 import '../../../games/presentation/game_picker.dart';
 import '../../../games/presentation/rawg_credit.dart';
+import 'section_header.dart';
 import 'home_screen.dart'; // Reutiliza KadirPaletteMode, KadirPalette y KadirMascotId
 
 /// ============================================================================
@@ -137,17 +140,6 @@ class _KadirProfileScreenState extends State<KadirProfileScreen> {
     if (oldWidget.paletteMode != widget.paletteMode) {
       _paletteMode = widget.paletteMode;
     }
-  }
-
-  String get _initials {
-    final parts = widget.userAlias
-        .trim()
-        .split(RegExp(r'\s+'))
-        .where((p) => p.isNotEmpty)
-        .toList();
-    if (parts.isEmpty) return 'EK';
-    if (parts.length == 1) return parts.first[0].toUpperCase();
-    return '${parts[0][0]}${parts[1][0]}'.toUpperCase();
   }
 
   String get _avatarLetter {
@@ -288,112 +280,93 @@ class _KadirProfileScreenState extends State<KadirProfileScreen> {
               builder: (context, constraints) {
                 final isWide = constraints.maxWidth >= 840;
                 final hPadding = isWide ? 32.0 : 16.0;
+                final leftColumn = Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _buildUserCard(palette, activeMascot),
+                    const SizedBox(height: 12),
+                    _buildUniverseCard(palette),
+                    const SizedBox(height: 12),
+                    _buildAccountActionsCard(palette),
+                  ],
+                );
 
-                return Center(
+                final rightColumn = _buildMascotSelectorCard(
+                  palette,
+                  activeMascot,
+                  isWide: isWide,
+                );
+
+                return Align(
+                  alignment: Alignment.topCenter,
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 960),
                     child: Padding(
                       padding: EdgeInsets.symmetric(
                         horizontal: hPadding,
-                        vertical: 14,
+                        vertical: 16,
                       ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          // 1. CABECERA SUPERIOR UNIFICADA
-                          _buildHeader(context, palette),
-                          const SizedBox(height: 18),
-
-                          // 2. TÍTULO LIMPIO + SUBTÍTULO (Wrap seguro)
-                          Wrap(
-                            spacing: 12,
-                            runSpacing: 4,
-                            alignment: WrapAlignment.spaceBetween,
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            children: [
-                              Text(
-                                'Mi Perfil',
-                                style: TextStyle(
-                                  fontSize: isWide ? 26 : 22,
-                                  fontWeight: FontWeight.w800,
-                                  letterSpacing: -0.35,
-                                  color: palette.textMain,
-                                ),
-                              ),
-                              Text(
-                                'Mascota compañera, universo ancla y preferencias de cuenta',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w500,
-                                  color: palette.textMuted,
-                                ),
-                              ),
-                            ],
-                          ),
-
-                          const SizedBox(height: 16),
-
-                          // 3. CONTENIDO PRINCIPAL (2 columnas en tablet/PC, vertical fluido en móvil)
-                          Expanded(
-                            child: LayoutBuilder(
-                              builder: (context, bodyConstraints) {
-                                final leftColumn = Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  crossAxisAlignment:
-                                      CrossAxisAlignment.stretch,
-                                  children: [
-                                    _buildUserCard(palette, activeMascot),
-                                    const SizedBox(height: 12),
-                                    _buildUniverseCard(palette),
-                                    const SizedBox(height: 12),
-                                    _buildAccountActionsCard(palette),
-                                  ],
-                                );
-
-                                final rightColumn = _buildMascotSelectorCard(
-                                  palette,
-                                  activeMascot,
-                                  isWide: isWide,
-                                );
-
-                                return SingleChildScrollView(
-                                  physics: const BouncingScrollPhysics(),
-                                  child: ConstrainedBox(
-                                    constraints: BoxConstraints(
-                                      minHeight: bodyConstraints.maxHeight,
-                                    ),
-                                    child: isWide
-                                        ? Row(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            children: [
-                                              Expanded(
-                                                flex: 5,
-                                                child: leftColumn,
-                                              ),
-                                              const SizedBox(width: 20),
-                                              Expanded(
-                                                flex: 7,
-                                                child: rightColumn,
-                                              ),
-                                            ],
-                                          )
-                                        : Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.stretch,
-                                            children: [
-                                              leftColumn,
-                                              const SizedBox(height: 14),
-                                              rightColumn,
-                                              const SizedBox(height: 10),
-                                            ],
-                                          ),
-                                  ),
-                                );
-                              },
+                      child: SingleChildScrollView(
+                        keyboardDismissBehavior:
+                            ScrollViewKeyboardDismissBehavior.onDrag,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            KadirSectionHeader(
+                              palette: palette,
+                              userAlias: widget.userAlias,
+                              streakDays: widget.streakDays,
+                              onBack: widget.onBackToHome,
+                              onOpenProgress: widget.onOpenProgress,
                             ),
-                          ),
-                        ],
+                            const SizedBox(height: 18),
+
+                            // 2. TÍTULO LIMPIO + SUBTÍTULO (Wrap seguro)
+                            Wrap(
+                              spacing: 12,
+                              runSpacing: 4,
+                              alignment: WrapAlignment.spaceBetween,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Text(
+                                  'Mi Perfil',
+                                  style: TextStyle(
+                                    fontSize: isWide ? 26 : 22,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: -0.35,
+                                    color: palette.textMain,
+                                  ),
+                                ),
+                                Text(
+                                  'Mascota, universo favorito y preferencias de cuenta',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w500,
+                                    color: palette.textMuted,
+                                  ),
+                                ),
+                              ],
+                            ),
+
+                            const SizedBox(height: 16),
+
+                            if (isWide)
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Expanded(flex: 5, child: leftColumn),
+                                  const SizedBox(width: 20),
+                                  Expanded(flex: 7, child: rightColumn),
+                                ],
+                              )
+                            else ...[
+                              leftColumn,
+                              const SizedBox(height: 14),
+                              rightColumn,
+                            ],
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -403,92 +376,6 @@ class _KadirProfileScreenState extends State<KadirProfileScreen> {
           ),
         ],
       ),
-    );
-  }
-
-  Widget _buildHeader(BuildContext context, KadirPalette palette) {
-    final pillBg = palette.isDark
-        ? _pfAlpha(palette.surface, 0.78)
-        : _pfAlpha(Colors.white, 0.84);
-
-    return Row(
-      children: [
-        Flexible(
-          child: _ProfilePill(
-            onTap: widget.onBackToHome ?? () => Navigator.maybePop(context),
-            bgColor: pillBg,
-            borderColor: palette.glassBorder,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.arrow_back_rounded, size: 16, color: palette.textMain),
-                const SizedBox(width: 6),
-                Flexible(
-                  child: Text(
-                    'Volver al Inicio',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w700,
-                      color: palette.textMain,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(width: 10),
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _ProfilePill(
-              onTap: widget.onOpenProgress,
-              bgColor: pillBg,
-              borderColor: palette.glassBorder,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.local_fire_department_rounded,
-                      size: 16, color: palette.accent),
-                  const SizedBox(width: 5),
-                  Text(
-                    '${widget.streakDays} días',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      color: palette.textMain,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 8),
-            _ProfilePill(
-              onTap: null,
-              bgColor: pillBg,
-              borderColor: palette.primary,
-              borderRadius: 999,
-              padding: EdgeInsets.zero,
-              child: SizedBox(
-                width: 40,
-                height: 40,
-                child: Center(
-                  child: Text(
-                    _initials,
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w800,
-                      color: palette.textMain,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ],
     );
   }
 
@@ -520,10 +407,10 @@ class _KadirProfileScreenState extends State<KadirProfileScreen> {
             child: Center(
               child: Text(
                 _avatarLetter,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 18,
                   fontWeight: FontWeight.w900,
-                  color: Colors.white,
+                  color: palette.onPrimary,
                 ),
               ),
             ),
@@ -535,8 +422,6 @@ class _KadirProfileScreenState extends State<KadirProfileScreen> {
               children: [
                 Text(
                   widget.userAlias,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.w800,
@@ -546,8 +431,6 @@ class _KadirProfileScreenState extends State<KadirProfileScreen> {
                 const SizedBox(height: 2),
                 Text(
                   '${widget.userIdentifier} · Nivel ${widget.userLevel.toString().padLeft(2, '0')}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w600,
@@ -557,38 +440,25 @@ class _KadirProfileScreenState extends State<KadirProfileScreen> {
                 const SizedBox(height: 4),
                 Text(
                   '${widget.totalPoints} XP',
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: palette.primary),
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                    color: palette.primary,
+                  ),
                 ),
                 Text(
-                  widget.zoneName == null ? 'Elige tu zona en Arena' : 'Zona · ${widget.zoneName}',
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
+                  widget.zoneName == null
+                      ? 'Elige tu zona en Arena'
+                      : 'Zona · ${widget.zoneName}',
+                  style: TextStyle(fontSize: 11, color: palette.textMuted),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Mascota activa · ${activeMascot.name}',
                   style: TextStyle(fontSize: 11, color: palette.textMuted),
                 ),
               ],
             ),
-          ),
-          const SizedBox(width: 10),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Text(
-                'Mascota activa',
-                style: TextStyle(
-                  fontSize: 10,
-                  fontWeight: FontWeight.w600,
-                  color: palette.textMuted,
-                ),
-              ),
-              Text(
-                activeMascot.name,
-                style: TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w800,
-                  color: palette.textMain,
-                ),
-              ),
-            ],
           ),
         ],
       ),
@@ -614,8 +484,6 @@ class _KadirProfileScreenState extends State<KadirProfileScreen> {
               Expanded(
                 child: Text(
                   'Universo favorito',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: 13.5,
                     fontWeight: FontWeight.w800,
@@ -623,20 +491,16 @@ class _KadirProfileScreenState extends State<KadirProfileScreen> {
                   ),
                 ),
               ),
-              Flexible(
-                child: Text(
-                  _favoriteUniverse,
-                  maxLines: 3,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.end,
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w800,
-                    color: palette.primary,
-                  ),
-                ),
-              ),
             ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            _favoriteUniverse,
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+              color: palette.primary,
+            ),
           ),
           if (_fromRawg) RawgCredit(palette.primary),
           const SizedBox(height: 12),
@@ -644,8 +508,7 @@ class _KadirProfileScreenState extends State<KadirProfileScreen> {
             spacing: 8,
             runSpacing: 8,
             children: _universes.map((u) {
-              final active =
-                  u.toLowerCase() == _favoriteUniverse.toLowerCase();
+              final active = u.toLowerCase() == _favoriteUniverse.toLowerCase();
               return GestureDetector(
                 onTap: () => _selectUniverse(u),
                 child: AnimatedContainer(
@@ -671,7 +534,7 @@ class _KadirProfileScreenState extends State<KadirProfileScreen> {
                     style: TextStyle(
                       fontSize: 11.5,
                       fontWeight: FontWeight.w800,
-                      color: active ? Colors.white : palette.textMain,
+                      color: active ? palette.onPrimary : palette.textMain,
                     ),
                   ),
                 ),
@@ -692,93 +555,44 @@ class _KadirProfileScreenState extends State<KadirProfileScreen> {
 
   /// TARJETA 3: ACCIONES DE CUENTA (Apariencia + Cerrar sesión)
   Widget _buildAccountActionsCard(KadirPalette palette) {
-    final pillBg = palette.isDark
-        ? _pfAlpha(palette.surface, 0.72)
-        : _pfAlpha(Colors.white, 0.84);
-
+    final style = OutlinedButton.styleFrom(
+      foregroundColor: palette.textMain,
+      disabledForegroundColor: palette.textMuted,
+      side: BorderSide(color: palette.glassBorder),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+    );
+    final appearance = OutlinedButton.icon(
+      style: style,
+      onPressed: () => _handleAppearanceTap(palette),
+      icon: Icon(Icons.palette_outlined, color: palette.primary, size: 17),
+      label: const Text('Apariencia'),
+    );
+    final logout = OutlinedButton(
+      style: style,
+      onPressed: widget.onLogout,
+      child: const Text('Cerrar sesión'),
+    );
     return _ProfileGlassCard(
       palette: palette,
       padding: const EdgeInsets.all(12),
-      child: Row(
-        children: [
-          Expanded(
-            child: Material(
-              color: Colors.transparent,
-              child: InkWell(
-                borderRadius: BorderRadius.circular(12),
-                onTap: () => _handleAppearanceTap(palette),
-                child: Container(
-                  height: 44,
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  decoration: BoxDecoration(
-                    color: pillBg,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: palette.glassBorder),
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Container(
-                        width: 10,
-                        height: 10,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          gradient: LinearGradient(
-                            colors: [palette.primary, palette.secondary],
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Flexible(
-                        child: Text(
-                          'Apariencia',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w800,
-                            color: palette.textMain,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Material(
-              color: Colors.transparent,
-              child: InkWell(
-                borderRadius: BorderRadius.circular(12),
-                onTap: widget.onLogout,
-                child: Container(
-                  height: 44,
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  decoration: BoxDecoration(
-                    color: pillBg,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: palette.glassBorder),
-                  ),
-                  child: Center(
-                    child: Text(
-                      'Cerrar sesión',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w800,
-                        color: palette.textMain,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ],
+      child: LayoutBuilder(
+        builder: (context, bounds) {
+          if (bounds.maxWidth <
+              266 * MediaQuery.textScalerOf(context).scale(14) / 14) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [appearance, const SizedBox(height: 8), logout],
+            );
+          }
+          return Row(
+            children: [
+              Expanded(child: appearance),
+              const SizedBox(width: 10),
+              Expanded(child: logout),
+            ],
+          );
+        },
       ),
     );
   }
@@ -807,118 +621,141 @@ class _KadirProfileScreenState extends State<KadirProfileScreen> {
           const SizedBox(height: 3),
           Text(
             activeMascot.tagline,
-            style: TextStyle(
-              fontSize: 12.5,
-              color: palette.textMuted,
-            ),
+            style: TextStyle(fontSize: 12.5, color: palette.textMuted),
           ),
           const SizedBox(height: 16),
 
           // 3 Tarjetas de Mascotas Low-Poly (Adaptables sin overflow)
-          Row(
-            children: List.generate(KadirMascotMeta.all.length, (i) {
-              final m = KadirMascotMeta.all[i];
-              final selected = m.id == _mascotId;
+          if (MediaQuery.textScalerOf(context).scale(14) > 17)
+            for (final mascot in KadirMascotMeta.all)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                selected: mascot.id == _mascotId,
+                textColor: palette.textMain,
+                selectedColor: palette.primary,
+                leading: CustomPaint(
+                  size: const Size.square(48),
+                  painter: _MascotBadgePainter(
+                    mascotId: mascot.id,
+                    palette: palette,
+                  ),
+                ),
+                title: Text(mascot.name),
+                subtitle: Text(
+                  mascot.species,
+                  style: TextStyle(color: palette.textMuted),
+                ),
+                trailing: mascot.id == _mascotId
+                    ? Icon(Icons.check_circle, color: palette.primary)
+                    : null,
+                onTap: () => _selectMascot(mascot.id),
+              )
+          else
+            Row(
+              spacing: 8,
+              children: List.generate(KadirMascotMeta.all.length, (i) {
+                final m = KadirMascotMeta.all[i];
+                final selected = m.id == _mascotId;
 
-              return Expanded(
-                child: Padding(
-                  padding: EdgeInsets.only(left: i == 0 ? 0 : 10),
-                  child: Material(
-                    color: Colors.transparent,
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(18),
-                      onTap: () => _selectMascot(m.id),
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 180),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 14,
-                        ),
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(18),
-                          color: selected
-                              ? _pfAlpha(
-                                  palette.primary,
-                                  palette.isDark ? 0.16 : 0.08,
-                                )
-                              : (palette.isDark
-                                  ? _pfAlpha(palette.surface, 0.55)
-                                  : _pfAlpha(Colors.white, 0.72)),
-                          border: Border.all(
-                            color: selected
-                                ? palette.primary
-                                : palette.glassBorder,
-                            width: selected ? 1.8 : 1.1,
+                return Expanded(
+                  child: Padding(
+                    padding: EdgeInsets.zero,
+                    child: Material(
+                      color: Colors.transparent,
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(18),
+                        onTap: () => _selectMascot(m.id),
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 180),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 14,
                           ),
-                        ),
-                        child: Stack(
-                          children: [
-                            if (selected)
-                              Positioned(
-                                top: 0,
-                                right: 0,
-                                child: Container(
-                                  width: 20,
-                                  height: 20,
-                                  decoration: BoxDecoration(
-                                    shape: BoxShape.circle,
-                                    color: palette.secondary,
-                                  ),
-                                  child: const Icon(
-                                    Icons.check_rounded,
-                                    size: 13,
-                                    color: Colors.white,
-                                  ),
-                                ),
-                              ),
-                            Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                SizedBox(
-                                  width: 64,
-                                  height: 64,
-                                  child: CustomPaint(
-                                    painter: _MascotBadgePainter(
-                                      mascotId: m.id,
-                                      palette: palette,
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(height: 10),
-                                Text(
-                                  m.name,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 13.5,
-                                    fontWeight: FontWeight.w800,
-                                    color: palette.textMain,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                FittedBox(
-                                  fit: BoxFit.scaleDown,
-                                  child: Text(
-                                    m.species,
-                                    maxLines: 1,
-                                    style: TextStyle(
-                                      fontSize: 10.5,
-                                      fontWeight: FontWeight.w600,
-                                      color: palette.textMuted,
-                                    ),
-                                  ),
-                                ),
-                              ],
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(18),
+                            color: selected
+                                ? _pfAlpha(
+                                    palette.primary,
+                                    palette.isDark ? 0.16 : 0.08,
+                                  )
+                                : (palette.isDark
+                                      ? _pfAlpha(palette.surface, 0.55)
+                                      : _pfAlpha(Colors.white, 0.72)),
+                            border: Border.all(
+                              color: selected
+                                  ? palette.primary
+                                  : palette.glassBorder,
+                              width: selected ? 1.8 : 1.1,
                             ),
-                          ],
+                          ),
+                          child: Stack(
+                            children: [
+                              if (selected)
+                                Positioned(
+                                  top: 0,
+                                  right: 0,
+                                  child: Container(
+                                    width: 20,
+                                    height: 20,
+                                    decoration: BoxDecoration(
+                                      shape: BoxShape.circle,
+                                      color: palette.secondary,
+                                    ),
+                                    child: const Icon(
+                                      Icons.check_rounded,
+                                      size: 13,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                ),
+                              Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  SizedBox(
+                                    width: 56,
+                                    height: 56,
+                                    child: CustomPaint(
+                                      painter: _MascotBadgePainter(
+                                        mascotId: m.id,
+                                        palette: palette,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 10),
+                                  Text(
+                                    m.name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: palette.textMain,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: Text(
+                                      m.species,
+                                      maxLines: 1,
+                                      style: TextStyle(
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: palette.textMuted,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
                   ),
-                ),
-              );
-            }),
-          ),
+                );
+              }),
+            ),
 
           const SizedBox(height: 16),
           Container(
@@ -926,21 +763,19 @@ class _KadirProfileScreenState extends State<KadirProfileScreen> {
             decoration: BoxDecoration(
               border: Border(top: BorderSide(color: palette.glassBorder)),
             ),
-            child: Row(
+            child: Wrap(
+              spacing: 12,
+              runSpacing: 6,
+              alignment: WrapAlignment.spaceBetween,
               children: [
-                Expanded(
-                  child: Text(
-                    'Guía en el portal · ${activeMascot.name}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w600,
-                      color: palette.textMuted,
-                    ),
+                Text(
+                  'Guía en el portal · ${activeMascot.name}',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                    color: palette.textMuted,
                   ),
                 ),
-                const SizedBox(width: 8),
                 Text(
                   activeMascot.species,
                   style: TextStyle(
@@ -966,10 +801,7 @@ class _MascotBadgePainter extends CustomPainter {
   final KadirMascotId mascotId;
   final KadirPalette palette;
 
-  const _MascotBadgePainter({
-    required this.mascotId,
-    required this.palette,
-  });
+  const _MascotBadgePainter({required this.mascotId, required this.palette});
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -1081,8 +913,16 @@ class _MascotBadgePainter extends CustomPainter {
 
       // Ojos + nariz
       final dark = Paint()..color = const Color(0xFF1F2937);
-      canvas.drawCircle(Offset(c.dx - r * 0.28, c.dy + r * 0.02), r * 0.09, dark);
-      canvas.drawCircle(Offset(c.dx + r * 0.28, c.dy + r * 0.02), r * 0.09, dark);
+      canvas.drawCircle(
+        Offset(c.dx - r * 0.28, c.dy + r * 0.02),
+        r * 0.09,
+        dark,
+      );
+      canvas.drawCircle(
+        Offset(c.dx + r * 0.28, c.dy + r * 0.02),
+        r * 0.09,
+        dark,
+      );
       canvas.drawCircle(Offset(c.dx, c.dy + r * 0.34), r * 0.08, dark);
     } else {
       // Yaka: Carpintero Andino Low-Poly
@@ -1206,44 +1046,6 @@ class _ProfileGlassCard extends StatelessWidget {
               Padding(padding: padding, child: child),
             ],
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _ProfilePill extends StatelessWidget {
-  final VoidCallback? onTap;
-  final Color bgColor;
-  final Color borderColor;
-  final double borderRadius;
-  final EdgeInsetsGeometry padding;
-  final Widget child;
-
-  const _ProfilePill({
-    required this.onTap,
-    required this.bgColor,
-    required this.borderColor,
-    required this.child,
-    this.borderRadius = 16,
-    this.padding = const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(borderRadius),
-        child: Container(
-          padding: padding,
-          decoration: BoxDecoration(
-            color: bgColor,
-            borderRadius: BorderRadius.circular(borderRadius),
-            border: Border.all(color: borderColor, width: 1.2),
-          ),
-          child: child,
         ),
       ),
     );

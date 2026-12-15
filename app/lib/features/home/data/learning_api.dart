@@ -56,33 +56,16 @@ class LearningApi {
         'Para sincronizar el aprendizaje, configura la API con HTTPS.',
       );
     }
-    final token = accessToken();
-    if (token == null) throw const LearningError('Vuelve a iniciar sesión.');
-    final headers = {
-      'Authorization': 'Bearer $token',
-      'Content-Type': 'application/json; charset=utf-8',
-    };
-    final connection = client ?? http.Client();
     try {
-      final request =
-          http.Request(
-              data == null
-                  ? 'GET'
-                  : put
-                  ? 'PUT'
-                  : 'POST',
-              uri,
-            )
-            ..followRedirects = false
-            ..headers.addAll(headers);
-      if (data != null) request.bodyBytes = utf8.encode(jsonEncode(data));
-      final response = await connection
-          .send(request)
-          .then(http.Response.fromStream)
-          .timeout(const Duration(seconds: 12));
-      if (token != accessToken() ||
-          response.statusCode == 401 ||
-          response.statusCode == 403) {
+      final response = await AuthService.authorized(
+        uri,
+        token: accessToken,
+        method: data == null ? 'GET' : (put ? 'PUT' : 'POST'),
+        data: data,
+        client: client,
+        timeout: const Duration(seconds: 12),
+      );
+      if (response.statusCode == 401 || response.statusCode == 403) {
         throw const LearningError(
           'Tu sesión cambió. Vuelve a iniciar sesión.',
           401,
@@ -104,8 +87,6 @@ class LearningApi {
       throw const LearningError(
         'Sin conexión con el servidor. Vuelve a intentarlo.',
       );
-    } finally {
-      if (client == null) connection.close();
     }
   }
 

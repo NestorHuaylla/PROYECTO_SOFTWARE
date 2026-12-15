@@ -1,7 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:http/http.dart' as http;
+
+import 'device_session.dart';
 import 'trusted_endpoint.dart';
 
 class AuthException implements Exception {
@@ -11,6 +15,8 @@ class AuthException implements Exception {
   @override
   String toString() => message;
 }
+
+enum SessionStatus { signedOut, signedIn, retry }
 
 class AuthService {
   /// URL pública de tu backend Django en AWS EC2
@@ -31,8 +37,19 @@ class AuthService {
 
   static bool _googleInitialized = false;
   static String? accessToken;
-  static String? refreshToken;
   static Map<String, dynamic>? currentUser;
+  static final _storage = SessionStore(baseUrl);
+  static DeviceSession? _device;
+  static String? get refreshToken => _device?.refresh;
+  @visibleForTesting
+  static set refreshToken(String? value) =>
+      _device = value == null ? null : DeviceSession(value);
+
+  // La generación identifica la cuenta abierta, no un JWT de corta duración.
+  static int _generation = 0;
+  static int get generation => _generation;
+  static final expired = ValueNotifier<int>(0);
+  static Future<bool>? _renewal;
 
   static Uri _endpoint(String path) {
     final uri = Uri.tryParse('$baseUrl/$path/');
@@ -50,23 +67,23 @@ class AuthService {
     String password, {
     bool isManualIdentifier = false,
   }) async {
+    final attempt = generation;
     try {
-      final response = await http
-          .post(
-            _endpoint('auth/register'),
-            headers: const {'Content-Type': 'application/json'},
-            body: jsonEncode({
-              'identificador': identifier,
-              'es_identificador_manual': isManualIdentifier,
-              'alias': alias,
-              'password': password,
-            }),
-          )
-          .timeout(const Duration(seconds: 12));
+      final response = await _send(
+        'POST',
+        _endpoint('auth/register'),
+        data: {
+          'identificador': identifier,
+          'es_identificador_manual': isManualIdentifier,
+          'alias': alias,
+          'password': password,
+        },
+        timeout: const Duration(seconds: 12),
+      );
 
       final data = _decodificarRespuesta(response);
       if (response.statusCode == 201) {
-        _guardarSesion(data);
+        await _guardarSesion(data, attempt);
         final serverId = (currentUser?['identificador'] as String?)?.trim();
         return (serverId != null && serverId.isNotEmpty)
             ? serverId
@@ -80,7 +97,9 @@ class AuthService {
         ),
       );
     } on TimeoutException {
-      throw const AuthException('Tiempo agotado al conectar con el servidor AWS.');
+      throw const AuthException(
+        'Tiempo agotado al conectar con el servidor AWS.',
+      );
     } on AuthException {
       rethrow;
     } catch (_) {
@@ -90,20 +109,17 @@ class AuthService {
 
   /// POST /api/auth/login/ -> Compatible con onBackendAuth de LoginScreen
   Future<bool> login(String identifier, String password) async {
-    final response = await http
-        .post(
-          _endpoint('auth/login'),
-          headers: const {'Content-Type': 'application/json'},
-          body: jsonEncode({
-            'identificador': identifier,
-            'password': password,
-          }),
-        )
-        .timeout(const Duration(seconds: 12));
+    final attempt = generation;
+    final response = await _send(
+      'POST',
+      _endpoint('auth/login'),
+      data: {'identificador': identifier, 'password': password},
+      timeout: const Duration(seconds: 12),
+    );
 
     if (response.statusCode == 200) {
       final data = _decodificarRespuesta(response);
-      _guardarSesion(data);
+      await _guardarSesion(data, attempt);
       return true;
     }
 
@@ -118,6 +134,7 @@ class AuthService {
 
   /// Google Sign-In v7 -> Obtiene idToken y lo valida en POST /api/auth/google/
   Future<bool> signInWithGoogle() async {
+    final attempt = generation;
     if (googleWebClientId.startsWith('PEGA_AQUI')) {
       throw const AuthException(
         'Falta pegar tu googleWebClientId en auth_service.dart.',
@@ -132,8 +149,8 @@ class AuthService {
         _googleInitialized = true;
       }
 
-      final GoogleSignInAccount account =
-          await GoogleSignIn.instance.authenticate();
+      final GoogleSignInAccount account = await GoogleSignIn.instance
+          .authenticate();
       final String? idToken = account.authentication.idToken;
 
       if (idToken == null || idToken.isEmpty) {
@@ -142,17 +159,16 @@ class AuthService {
         );
       }
 
-      final response = await http
-          .post(
-            _endpoint('auth/google'),
-            headers: const {'Content-Type': 'application/json'},
-            body: jsonEncode({'id_token': idToken}),
-          )
-          .timeout(const Duration(seconds: 15));
+      final response = await _send(
+        'POST',
+        _endpoint('auth/google'),
+        data: {'id_token': idToken},
+        timeout: const Duration(seconds: 15),
+      );
 
       final data = _decodificarRespuesta(response);
       if (response.statusCode == 200 || response.statusCode == 201) {
-        _guardarSesion(data);
+        await _guardarSesion(data, attempt);
         return true;
       }
 
@@ -175,70 +191,227 @@ class AuthService {
     }
   }
 
-  /// GET /api/users/me/ -> Obtiene el perfil actualizado usando el token JWT
-  Future<Map<String, dynamic>?> fetchMe() async {
-    final token = accessToken;
-    if (token == null) return null;
+  /// Al arrancar, el servidor debe reconocer la sesión de este dispositivo.
+  /// Un corte o un error temporal nunca borra la credencial guardada.
+  static Future<SessionStatus> restore({http.Client? client}) async {
+    final version = generation;
+    try {
+      final saved = await _storage.read();
+      if (version != generation || saved == null) {
+        return SessionStatus.signedOut;
+      }
+      _device = saved;
+      final ok = await _renew(client);
+      return ok ? SessionStatus.signedIn : SessionStatus.signedOut;
+    } catch (_) {
+      return SessionStatus.retry;
+    }
+  }
 
-    final response = await http
-        .get(
-          _endpoint('users/me'),
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': 'Bearer $token',
-          },
-        )
-        .timeout(const Duration(seconds: 10));
+  static Future<bool> _renew(http.Client? client) {
+    final device = _device;
+    if (device == null) return Future.value(false);
+    final version = generation;
+    return _renewal ??= _requestRenewal(device, version, client).whenComplete(
+      () {
+        if (generation == version) _renewal = null;
+      },
+    );
+  }
 
-    if (response.statusCode == 200 && token == accessToken) {
+  static Future<bool> _requestRenewal(
+    DeviceSession device,
+    int version,
+    http.Client? client,
+  ) async {
+    final response = await _send(
+      'POST',
+      _endpoint('auth/refresh'),
+      client: client,
+      data: device.toJson(),
+    );
+    if (generation != version) return false;
+    if (response.statusCode == 401 || response.statusCode == 403) {
+      _clearMemory();
+      expired.value++;
+      await _storage.save(null);
+      return false;
+    }
+    if (response.statusCode != 200) {
+      throw const AuthException('No se pudo renovar la sesión.');
+    }
+    final data = _decodificarRespuesta(response);
+    final access = data['access'];
+    if (access is! String || access.isEmpty) throw const FormatException();
+    // El piloto anterior entrega solo access. Conserva el refresh en ese caso.
+    final refresh = data['refresh'];
+    if (refresh is String && refresh.isNotEmpty && refresh != device.refresh) {
+      final next = DeviceSession(refresh);
+      await _storage.save(next);
+      if (generation != version) return false;
+      _device = next;
+    }
+    accessToken = access;
+    return true;
+  }
+
+  static Future<http.Response> _send(
+    String method,
+    Uri uri, {
+    String? bearer,
+    Map<String, dynamic>? data,
+    http.Client? client,
+    Duration timeout = const Duration(seconds: 10),
+  }) async {
+    if (!trustedEndpoint(uri)) {
+      throw const AuthException('Se necesita una conexión segura con KADIR.');
+    }
+    final connection = client ?? http.Client();
+    try {
+      final request = http.Request(method, uri)
+        ..followRedirects = false
+        ..headers['Accept'] = 'application/json';
+      if (bearer != null) request.headers['Authorization'] = 'Bearer $bearer';
+      if (data != null) {
+        request.headers['Content-Type'] = 'application/json; charset=utf-8';
+        request.bodyBytes = utf8.encode(jsonEncode(data));
+      }
+      return await connection
+          .send(request)
+          .then(http.Response.fromStream)
+          .timeout(timeout);
+    } finally {
+      if (client == null) connection.close();
+    }
+  }
+
+  /// Solo repetimos un 401, una vez y en la misma cuenta. Varias peticiones
+  /// simultáneas comparten una renovación y conservan el cuerpo original.
+  static Future<http.Response> authorized(
+    Uri uri, {
+    required String? Function() token,
+    String method = 'GET',
+    Map<String, dynamic>? data,
+    http.Client? client,
+    Duration timeout = const Duration(seconds: 10),
+  }) async {
+    final initial = token();
+    if (initial == null || initial.isEmpty) return http.Response('', 401);
+    final version = generation;
+    final managed = initial == accessToken && _device != null;
+    Future<http.Response> send(String key) => _send(
+      method,
+      uri,
+      bearer: key,
+      data: data,
+      client: client,
+      timeout: timeout,
+    );
+    var response = await send(initial);
+    if (managed && response.statusCode == 401 && version == generation) {
+      if (initial == accessToken) await _renew(client);
+      final fresh = token();
+      if (version == generation && fresh != null && fresh == accessToken) {
+        response = await send(fresh);
+      }
+    }
+    if (version != generation ||
+        token() == null ||
+        (!managed && initial != token())) {
+      return http.Response('', 401);
+    }
+    return response;
+  }
+
+  Future<Map<String, dynamic>?> fetchMe({http.Client? client}) async {
+    final version = generation;
+    final response = await authorized(
+      _endpoint('users/me'),
+      token: () => accessToken,
+      client: client,
+    );
+    if (response.statusCode == 200 && version == generation) {
       currentUser = _decodificarRespuesta(response);
       return currentUser;
     }
     return null;
   }
 
+  static void _clearMemory() {
+    _generation++;
+    _renewal = null;
+    accessToken = null;
+    _device = null;
+    currentUser = null;
+  }
+
   static Future<bool> logout({http.Client? client}) async {
     final refresh = refreshToken;
     final access = accessToken;
-    accessToken = null;
-    refreshToken = null;
-    currentUser = null;
+    _clearMemory();
     if (_googleInitialized) {
       unawaited(GoogleSignIn.instance.signOut().catchError((_) {}));
     }
+    // El borrado local no depende de la red.
+    final revoke = _revoke(refresh, access, client);
+    await _storage.save(null);
+    return revoke;
+  }
+
+  static Future<bool> _revoke(
+    String? refresh,
+    String? access,
+    http.Client? client,
+  ) async {
     if (refresh == null && access == null) return true;
-    final connection = client ?? http.Client();
     try {
-      final request = http.Request('POST', _endpoint('auth/logout'))
-        ..followRedirects = false
-        ..headers['Content-Type'] = 'application/json'
-        ..body = jsonEncode({'refresh': ?refresh});
-      if (refresh == null) request.headers['Authorization'] = 'Bearer $access';
-      final response = await connection
-          .send(request)
-          .then(http.Response.fromStream)
-          .timeout(const Duration(seconds: 6));
+      final response = await _send(
+        'POST',
+        _endpoint('auth/logout'),
+        data: {'refresh': ?refresh},
+        bearer: refresh == null ? access : null,
+        client: client,
+        timeout: const Duration(seconds: 6),
+      );
       return response.statusCode == 204;
     } catch (_) {
       return false;
-    } finally {
-      if (client == null) connection.close();
     }
   }
 
-  void _guardarSesion(Map<String, dynamic> data) {
+  static Future<void> _guardarSesion(
+    Map<String, dynamic> data,
+    int attempt,
+  ) async {
+    if (generation != attempt) throw const AuthException('La sesión cambió.');
     final tokens = data['tokens'];
-    if (tokens is Map<String, dynamic>) {
-      accessToken = tokens['access'] as String?;
-      refreshToken = tokens['refresh'] as String?;
-    }
     final usuario = data['usuario'];
-    if (usuario is Map<String, dynamic>) {
-      currentUser = usuario;
+    final access = tokens is Map ? tokens['access'] : null;
+    final refresh = tokens is Map ? tokens['refresh'] : null;
+    if (usuario is! Map<String, dynamic> ||
+        access is! String ||
+        refresh is! String ||
+        access.isEmpty ||
+        refresh.isEmpty) {
+      throw const AuthException('El servidor no devolvió una sesión válida.');
     }
+    _clearMemory();
+    final version = generation;
+    final device = DeviceSession(refresh);
+    try {
+      await _storage.save(device);
+    } catch (_) {
+      throw const AuthException(
+        'No se pudo guardar la sesión en este dispositivo.',
+      );
+    }
+    if (generation != version) throw const AuthException('La sesión cambió.');
+    _device = device;
+    accessToken = access;
+    currentUser = usuario;
   }
 
-  Map<String, dynamic> _decodificarRespuesta(http.Response response) {
+  static Map<String, dynamic> _decodificarRespuesta(http.Response response) {
     if (response.bodyBytes.isEmpty) return <String, dynamic>{};
     final texto = utf8.decode(response.bodyBytes, allowMalformed: true);
     final decoded = jsonDecode(texto);

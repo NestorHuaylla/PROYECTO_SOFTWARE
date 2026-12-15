@@ -1,10 +1,15 @@
 import 'dart:math' as math;
 import 'dart:ui';
+
 import 'package:flutter/material.dart';
+
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/widgets/entry_layout.dart';
+import '../../../../core/widgets/kadir_motion.dart';
 import '../../data/auth_service.dart';
 import 'login_screen.dart';
 import '../../../home/presentation/screens/kadir_shell_screen.dart';
+
 Color _alpha(Color c, double opacity) =>
     c.withAlpha((opacity.clamp(0.0, 1.0) * 255).round());
 
@@ -64,19 +69,19 @@ class _RegisterScreenState extends State<RegisterScreen>
     _ambientController = AnimationController(
       vsync: this,
       duration: const Duration(seconds: 15),
-    )..repeat();
+    );
 
     // 2. Ondas expansivas de Halo de Cristal detrás del cuadro (9s)
     _haloController = AnimationController(
       vsync: this,
       duration: const Duration(seconds: 9),
-    )..repeat();
+    );
 
     // 3. Rotación 3D giroscópica + refracción por facetas + láser en aristas (9s)
     _crystal3DController = AnimationController(
       vsync: this,
       duration: const Duration(seconds: 9),
-    )..repeat();
+    );
 
     // 4. Entrada escalonada suave al abrir la pantalla
     _enterController = AnimationController(
@@ -105,6 +110,15 @@ class _RegisterScreenState extends State<RegisterScreen>
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    syncAmbientMotion(context, _ambientController);
+    syncAmbientMotion(context, _haloController);
+    syncAmbientMotion(context, _crystal3DController);
+    if (MediaQuery.disableAnimationsOf(context)) _enterController.value = 1;
+  }
+
+  @override
   void dispose() {
     _ambientController.dispose();
     _haloController.dispose();
@@ -118,34 +132,30 @@ class _RegisterScreenState extends State<RegisterScreen>
     _passFocus.dispose();
     super.dispose();
   }
-Route<void> _buildLoginRoute({String? initialUser}) {
-  final selectedPalette = widget.initialPalette;
-  return MaterialPageRoute(
-    builder: (loginContext) => LoginScreen(
-      paletteMode: selectedPalette,
-      initialIdentifier: initialUser,
-      onBackendAuth: 
-      AuthService().login,
-      onLoginSuccess: () {
-        Navigator.of(loginContext).pushAndRemoveUntil(
-          MaterialPageRoute(
-            builder: (_) => KadirShellScreen(
-              initialPalette: selectedPalette,
+
+  Route<void> _buildLoginRoute() {
+    final selectedPalette = widget.initialPalette;
+    return MaterialPageRoute(
+      builder: (loginContext) => LoginScreen(
+        paletteMode: selectedPalette,
+        onBackendAuth: AuthService().login,
+        onLoginSuccess: () {
+          Navigator.of(loginContext).pushAndRemoveUntil(
+            MaterialPageRoute(
+              builder: (_) => KadirShellScreen(initialPalette: selectedPalette),
             ),
-          ),
-          (route) => false,
-        );
-      },
-    ),
-  );
-}
+            (route) => false,
+          );
+        },
+      ),
+    );
+  }
+
   void _goToLogin() {
     if (widget.onGoToLogin != null) {
       widget.onGoToLogin!();
     } else {
-      Navigator.of(context).pushReplacement(
-        _buildLoginRoute(),
-      );
+      Navigator.of(context).pushReplacement(_buildLoginRoute());
     }
   }
 
@@ -222,7 +232,10 @@ Route<void> _buildLoginRoute({String? initialUser}) {
     });
 
     final cleanAlias = _aliasController.text.trim();
-    var cleanId = _identifierController.text.trim().replaceFirst(RegExp(r'^@+'), '');
+    var cleanId = _identifierController.text.trim().replaceFirst(
+      RegExp(r'^@+'),
+      '',
+    );
     final pass = _passwordController.text;
 
     if (cleanAlias.isEmpty) {
@@ -230,7 +243,9 @@ Route<void> _buildLoginRoute({String? initialUser}) {
       return;
     }
     if (cleanAlias.length < 2) {
-      setState(() => _errorMessage = 'El alias debe tener al menos 2 caracteres');
+      setState(
+        () => _errorMessage = 'El alias debe tener al menos 2 caracteres',
+      );
       return;
     }
     if (cleanId.isEmpty) {
@@ -239,7 +254,8 @@ Route<void> _buildLoginRoute({String? initialUser}) {
     }
     if (cleanId.length < 3) {
       setState(
-        () => _errorMessage = 'El identificador debe tener al menos 3 caracteres',
+        () =>
+            _errorMessage = 'El identificador debe tener al menos 3 caracteres',
       );
       return;
     }
@@ -276,8 +292,12 @@ Route<void> _buildLoginRoute({String? initialUser}) {
         if (widget.onRegisterSuccess != null) {
           widget.onRegisterSuccess!(createdId, cleanAlias);
         } else {
-          Navigator.of(context).pushReplacement(
-            _buildLoginRoute(initialUser: createdId),
+          Navigator.of(context).pushAndRemoveUntil(
+            MaterialPageRoute(
+              builder: (_) =>
+                  KadirShellScreen(initialPalette: widget.initialPalette),
+            ),
+            (route) => false,
           );
         }
       });
@@ -291,41 +311,41 @@ Route<void> _buildLoginRoute({String? initialUser}) {
   }
 
   Future<void> _handleGoogleContinue() async {
-  if (_isLoading) return;
-  FocusScope.of(context).unfocus();
-  setState(() {
-    _errorMessage = '';
-    _successMessage = '';
-    _isLoading = true;
-  });
-
-  try {
-    await AuthService().signInWithGoogle();
-    if (!mounted) return;
-
+    if (_isLoading) return;
+    FocusScope.of(context).unfocus();
     setState(() {
-      _isLoading = false;
-      _successMessage = 'Conectado con Google correctamente';
+      _errorMessage = '';
+      _successMessage = '';
+      _isLoading = true;
     });
 
-    final selectedPalette = widget.initialPalette;
-    await Future<void>.delayed(const Duration(milliseconds: 650));
-    if (!mounted) return;
+    try {
+      await AuthService().signInWithGoogle();
+      if (!mounted) return;
 
-    Navigator.of(context).pushAndRemoveUntil(
-      MaterialPageRoute(
-        builder: (_) => KadirShellScreen(initialPalette: selectedPalette),
-      ),
-      (route) => false,
-    );
-  } catch (error) {
-    if (!mounted) return;
-    setState(() {
-      _isLoading = false;
-      _errorMessage = '$error';
-    });
+      setState(() {
+        _isLoading = false;
+        _successMessage = 'Conectado con Google correctamente';
+      });
+
+      final selectedPalette = widget.initialPalette;
+      await Future<void>.delayed(const Duration(milliseconds: 650));
+      if (!mounted) return;
+
+      Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute(
+          builder: (_) => KadirShellScreen(initialPalette: selectedPalette),
+        ),
+        (route) => false,
+      );
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _isLoading = false;
+        _errorMessage = '$error';
+      });
+    }
   }
-}
 
   @override
   Widget build(BuildContext context) {
@@ -338,12 +358,15 @@ Route<void> _buildLoginRoute({String? initialUser}) {
     final textMuted = isDark ? const Color(0xFF8CA2C0) : palette.textMuted;
 
     // Letras sobrias y limpias (Pizarra oscura / Amatista, sin letras verdes)
-    final cleanAccentText =
-        isDark ? const Color(0xFFC4B5FD) : const Color(0xFF4C1D95);
-    final cleanLabelText =
-        isDark ? const Color(0xFFCBD5E1) : const Color(0xFF334155);
-    final cleanIconColor =
-        isDark ? const Color(0xFFA88FFF) : const Color(0xFF5B43C5);
+    final cleanAccentText = isDark
+        ? const Color(0xFFC4B5FD)
+        : const Color(0xFF4C1D95);
+    final cleanLabelText = isDark
+        ? const Color(0xFFCBD5E1)
+        : const Color(0xFF334155);
+    final cleanIconColor = isDark
+        ? const Color(0xFFA88FFF)
+        : const Color(0xFF5B43C5);
 
     // Bordes y superficies de cristal con matiz verdoso-aqua + lavanda
     final glassBorder = isDark
@@ -391,7 +414,7 @@ Route<void> _buildLoginRoute({String? initialUser}) {
                         child: Transform.translate(
                           offset: Offset(
                             math.sin(tAmb) * 32,
-                            math.cos(tAmb * 1.2) * 22,
+                            math.cos(tAmb) * 22,
                           ),
                           child: Container(
                             width: 340,
@@ -487,7 +510,7 @@ Route<void> _buildLoginRoute({String? initialUser}) {
                       ),
 
                       // CRISTAL 1 (Arriba-Derecha): Prisma Octaedro con Rotación 3D
-                                            // CRISTAL 1 (Arriba-Derecha): Prisma Octaedro en esquina superior
+                      // CRISTAL 1 (Arriba-Derecha): Prisma Octaedro en esquina superior
                       Align(
                         alignment: const Alignment(0.96, -0.82),
                         child: Opacity(
@@ -534,578 +557,464 @@ Route<void> _buildLoginRoute({String? initialUser}) {
           // ===================================================================
           // 2. CONTENIDO PRINCIPAL EN CRISTAL ÓPTICO
           // ===================================================================
-          SafeArea(
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 460),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 20,
-                    vertical: 14,
+          EntryLayout(
+            header: _buildStaggeredEnter(
+              intervalStart: 0.0,
+              intervalEnd: 0.55,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  _buildGlassIconButton(
+                    icon: Icons.chevron_left_rounded,
+                    onTap: () {
+                      if (widget.onBack != null) {
+                        widget.onBack!();
+                      } else {
+                        Navigator.of(context).maybePop();
+                      }
+                    },
+                    bg: pillGlassBg,
+                    border: glassBorder,
+                    iconColor: textMain,
                   ),
+                  Flexible(
+                    child: _buildGlassPillButton(
+                      label: 'INICIAR SESIÓN',
+                      onTap: _goToLogin,
+                      bg: pillGlassBg,
+                      border: glassBorder,
+                      textColor: cleanAccentText,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            body: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // Etiqueta + Título Sobrio
+                _buildStaggeredEnter(
+                  intervalStart: 0.10,
+                  intervalEnd: 0.68,
                   child: Column(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      // 1. CABECERA SUPERIOR
-                      _buildStaggeredEnter(
-                        intervalStart: 0.0,
-                        intervalEnd: 0.55,
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            _buildGlassIconButton(
-                              icon: Icons.chevron_left_rounded,
-                              onTap: () {
-                                if (widget.onBack != null) {
-                                  widget.onBack!();
-                                } else {
-                                  Navigator.of(context).maybePop();
-                                }
-                              },
-                              bg: pillGlassBg,
-                              border: glassBorder,
-                              iconColor: textMain,
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.auto_awesome,
+                            size: 12,
+                            color: cleanIconColor,
+                          ),
+                          const SizedBox(width: 7),
+                          Text(
+                            'NUEVA CUENTA',
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 2.4,
+                              color: cleanLabelText,
                             ),
-                            _buildGlassPillButton(
-                              label: 'INICIAR SESIÓN',
-                              onTap: _goToLogin,
-                              bg: pillGlassBg,
-                              border: glassBorder,
-                              textColor: cleanAccentText,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Text.rich(
+                        TextSpan(
+                          style: TextStyle(
+                            fontSize: 29,
+                            height: 1.12,
+                            letterSpacing: -0.8,
+                            color: textMain,
+                          ),
+                          children: [
+                            const TextSpan(
+                              text: 'Crea tu ',
+                              style: TextStyle(fontWeight: FontWeight.w300),
+                            ),
+                            TextSpan(
+                              text: 'cuenta ',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w600,
+                                fontStyle: FontStyle.italic,
+                                color: cleanAccentText,
+                              ),
+                            ),
+                            const TextSpan(
+                              text: 'personal.',
+                              style: TextStyle(fontWeight: FontWeight.w800),
                             ),
                           ],
                         ),
                       ),
+                    ],
+                  ),
+                ),
 
-                      // 2. BLOQUE CENTRAL: TÍTULO + FORMULARIO + CÍRCULO DE GOOGLE DEBAJO
-                      Expanded(
-                        child: Center(
-                          child: SingleChildScrollView(
-                            physics: const BouncingScrollPhysics(),
+                const SizedBox(height: 14),
+
+                // Alertas de validación
+                if (_successMessage.isNotEmpty)
+                  _buildStatusBanner(
+                    message: _successMessage,
+                    color: const Color(0xFF0D9488),
+                    bg: isDark
+                        ? _alpha(const Color(0xFF2DD4BF), 0.16)
+                        : const Color(0xFFCCFBF1),
+                    icon: Icons.check_circle_outline_rounded,
+                  ),
+                if (_errorMessage.isNotEmpty)
+                  _buildStatusBanner(
+                    message: _errorMessage,
+                    color: const Color(0xFFE11D48),
+                    bg: isDark
+                        ? _alpha(const Color(0xFFFB7185), 0.16)
+                        : const Color(0xFFFFE4E6),
+                    icon: Icons.error_outline_rounded,
+                  ),
+
+                // CUADRO DE CRISTAL ÓPTICO CON BARRIDO CÁUSTICO CONTINUO
+                _buildStaggeredEnter(
+                  intervalStart: 0.20,
+                  intervalEnd: 0.82,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(30),
+                    child: BackdropFilter(
+                      filter: ImageFilter.blur(sigmaX: 26, sigmaY: 26),
+                      child: Stack(
+                        children: [
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(22),
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(30),
+                              border: Border.all(
+                                color: glassBorder,
+                                width: 1.5,
+                              ),
+                              gradient: LinearGradient(
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                                colors: isDark
+                                    ? [
+                                        _alpha(const Color(0xFF10222E), 0.54),
+                                        _alpha(const Color(0xFF12182A), 0.40),
+                                        _alpha(const Color(0xFF141A30), 0.48),
+                                      ]
+                                    : [
+                                        _alpha(const Color(0xFFF0FDFA), 0.58),
+                                        _alpha(Colors.white, 0.50),
+                                        _alpha(const Color(0xFFF3E8FF), 0.46),
+                                      ],
+                              ),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: isDark
+                                      ? _alpha(Colors.black, 0.46)
+                                      : _alpha(const Color(0xFF047D8A), 0.12),
+                                  blurRadius: 38,
+                                  offset: const Offset(0, 18),
+                                ),
+                              ],
+                            ),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisSize: MainAxisSize.min,
                               children: [
-                                // Etiqueta + Título Sobrio
-                                _buildStaggeredEnter(
-                                  intervalStart: 0.10,
-                                  intervalEnd: 0.68,
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Icon(
-                                            Icons.auto_awesome,
-                                            size: 12,
-                                            color: cleanIconColor,
-                                          ),
-                                          const SizedBox(width: 7),
-                                          Text(
-                                            'NUEVA CUENTA',
-                                            style: TextStyle(
-                                              fontSize: 10.5,
-                                              fontWeight: FontWeight.w800,
-                                              letterSpacing: 2.4,
-                                              color: cleanLabelText,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                      const SizedBox(height: 6),
-                                      RichText(
-                                        text: TextSpan(
-                                          style: TextStyle(
-                                            fontSize: 29,
-                                            height: 1.12,
-                                            letterSpacing: -0.8,
-                                            color: textMain,
-                                          ),
-                                          children: [
-                                            const TextSpan(
-                                              text: 'Crea tu ',
-                                              style: TextStyle(
-                                                fontWeight: FontWeight.w300,
-                                              ),
-                                            ),
-                                            TextSpan(
-                                              text: 'cuenta ',
-                                              style: TextStyle(
-                                                fontWeight: FontWeight.w600,
-                                                fontStyle: FontStyle.italic,
-                                                color: cleanAccentText,
-                                              ),
-                                            ),
-                                            const TextSpan(
-                                              text: 'personal.',
-                                              style: TextStyle(
-                                                fontWeight: FontWeight.w800,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ],
+                                // Campo 1: Alias (al escribir autogenera el @identificador abajo)
+                                _buildCrystalTextField(
+                                  label: 'ALIAS',
+                                  hint: 'Tu nombre en Kadir',
+                                  controller: _aliasController,
+                                  focusNode: _aliasFocus,
+                                  isFocused: _focusedField == 'alias',
+                                  onChanged: _handleAliasChanged,
+                                  labelColor: cleanLabelText,
+                                  textColor: textMain,
+                                  mutedColor: textMuted,
+                                  fillColor: _focusedField == 'alias'
+                                      ? inputFocusedBg
+                                      : inputGlassBg,
+                                  borderColor: _focusedField == 'alias'
+                                      ? cleanIconColor
+                                      : glassBorder,
+                                  prefixWidget: Icon(
+                                    Icons.person_outline_rounded,
+                                    size: 18,
+                                    color: cleanIconColor,
                                   ),
                                 ),
-
                                 const SizedBox(height: 14),
 
-                                // Alertas de validación
-                                if (_successMessage.isNotEmpty)
-                                  _buildStatusBanner(
-                                    message: _successMessage,
-                                    color: const Color(0xFF0D9488),
-                                    bg: isDark
-                                        ? _alpha(const Color(0xFF2DD4BF), 0.16)
-                                        : const Color(0xFFCCFBF1),
-                                    icon: Icons.check_circle_outline_rounded,
+                                // Campo 2: Identificador único (autogenerado en vivo, pero editable)
+                                _buildCrystalTextField(
+                                  label: _idEditedManually
+                                      ? 'IDENTIFICADOR ÚNICO · PERSONALIZADO'
+                                      : 'IDENTIFICADOR ÚNICO · AUTOGENERADO',
+                                  hint: 'Automático',
+                                  controller: _identifierController,
+                                  focusNode: _idFocus,
+                                  isFocused: _focusedField == 'id',
+                                  onChanged: _handleIdentifierChanged,
+                                  labelColor: cleanLabelText,
+                                  textColor: textMain,
+                                  mutedColor: textMuted,
+                                  fillColor: _focusedField == 'id'
+                                      ? inputFocusedBg
+                                      : inputGlassBg,
+                                  borderColor: _focusedField == 'id'
+                                      ? cleanIconColor
+                                      : glassBorder,
+                                  prefixWidget: Text(
+                                    '@',
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w900,
+                                      fontFamily: 'monospace',
+                                      color: cleanIconColor,
+                                    ),
                                   ),
-                                if (_errorMessage.isNotEmpty)
-                                  _buildStatusBanner(
-                                    message: _errorMessage,
-                                    color: const Color(0xFFE11D48),
-                                    bg: isDark
-                                        ? _alpha(const Color(0xFFFB7185), 0.16)
-                                        : const Color(0xFFFFE4E6),
-                                    icon: Icons.error_outline_rounded,
-                                  ),
-
-                                // CUADRO DE CRISTAL ÓPTICO CON BARRIDO CÁUSTICO CONTINUO
-                                _buildStaggeredEnter(
-                                  intervalStart: 0.20,
-                                  intervalEnd: 0.82,
-                                  child: ClipRRect(
-                                    borderRadius: BorderRadius.circular(30),
-                                    child: BackdropFilter(
-                                      filter: ImageFilter.blur(
-                                        sigmaX: 26,
-                                        sigmaY: 26,
-                                      ),
-                                      child: Stack(
-                                        children: [
-                                          Container(
-                                            width: double.infinity,
-                                            padding: const EdgeInsets.all(22),
-                                            decoration: BoxDecoration(
-                                              borderRadius:
-                                                  BorderRadius.circular(30),
-                                              border: Border.all(
-                                                color: glassBorder,
-                                                width: 1.5,
-                                              ),
-                                              gradient: LinearGradient(
-                                                begin: Alignment.topLeft,
-                                                end: Alignment.bottomRight,
-                                                colors: isDark
-                                                    ? [
-                                                        _alpha(
-                                                          const Color(
-                                                            0xFF10222E,
-                                                          ),
-                                                          0.54,
-                                                        ),
-                                                        _alpha(
-                                                          const Color(
-                                                            0xFF12182A,
-                                                          ),
-                                                          0.40,
-                                                        ),
-                                                        _alpha(
-                                                          const Color(
-                                                            0xFF141A30,
-                                                          ),
-                                                          0.48,
-                                                        ),
-                                                      ]
-                                                    : [
-                                                        _alpha(
-                                                          const Color(
-                                                            0xFFF0FDFA,
-                                                          ),
-                                                          0.58,
-                                                        ),
-                                                        _alpha(
-                                                          Colors.white,
-                                                          0.50,
-                                                        ),
-                                                        _alpha(
-                                                          const Color(
-                                                            0xFFF3E8FF,
-                                                          ),
-                                                          0.46,
-                                                        ),
-                                                      ],
-                                              ),
-                                              boxShadow: [
-                                                BoxShadow(
-                                                  color: isDark
-                                                      ? _alpha(
-                                                          Colors.black,
-                                                          0.46,
-                                                        )
-                                                      : _alpha(
-                                                          const Color(
-                                                            0xFF047D8A,
-                                                          ),
-                                                          0.12,
-                                                        ),
-                                                  blurRadius: 38,
-                                                  offset: const Offset(0, 18),
-                                                ),
-                                              ],
-                                            ),
-                                            child: Column(
-                                              crossAxisAlignment:
-                                                  CrossAxisAlignment.start,
-                                              children: [
-                                                // Campo 1: Alias (al escribir autogenera el @identificador abajo)
-                                                _buildCrystalTextField(
-                                                  label: 'ALIAS',
-                                                  hint:
-                                                      '¿Cómo quieres que te llamemos?',
-                                                  controller: _aliasController,
-                                                  focusNode: _aliasFocus,
-                                                  isFocused:
-                                                      _focusedField == 'alias',
-                                                  onChanged: _handleAliasChanged,
-                                                  labelColor: cleanLabelText,
-                                                  textColor: textMain,
-                                                  mutedColor: textMuted,
-                                                  fillColor:
-                                                      _focusedField == 'alias'
-                                                          ? inputFocusedBg
-                                                          : inputGlassBg,
-                                                  borderColor:
-                                                      _focusedField == 'alias'
-                                                          ? cleanIconColor
-                                                          : glassBorder,
-                                                  prefixWidget: Icon(
-                                                    Icons.person_outline_rounded,
-                                                    size: 18,
-                                                    color: cleanIconColor,
-                                                  ),
-                                                ),
-                                                const SizedBox(height: 14),
-
-                                                // Campo 2: Identificador único (autogenerado en vivo, pero editable)
-                                                _buildCrystalTextField(
-                                                  label: _idEditedManually
-                                                      ? 'IDENTIFICADOR ÚNICO · PERSONALIZADO'
-                                                      : 'IDENTIFICADOR ÚNICO · AUTOGENERADO',
-                                                  hint:
-                                                      'Se genera al escribir tu alias',
-                                                  controller:
-                                                      _identifierController,
-                                                  focusNode: _idFocus,
-                                                  isFocused:
-                                                      _focusedField == 'id',
-                                                  onChanged:
-                                                      _handleIdentifierChanged,
-                                                  labelColor: cleanLabelText,
-                                                  textColor: textMain,
-                                                  mutedColor: textMuted,
-                                                  fillColor:
-                                                      _focusedField == 'id'
-                                                          ? inputFocusedBg
-                                                          : inputGlassBg,
-                                                  borderColor:
-                                                      _focusedField == 'id'
-                                                          ? cleanIconColor
-                                                          : glassBorder,
-                                                  prefixWidget: Text(
-                                                    '@',
-                                                    style: TextStyle(
-                                                      fontSize: 14,
-                                                      fontWeight:
-                                                          FontWeight.w900,
-                                                      fontFamily: 'monospace',
-                                                      color: cleanIconColor,
-                                                    ),
-                                                  ),
-                                                  suffixWidget: IconButton(
-                                                    tooltip: 'Generar otro ID',
-                                                    onPressed:
-                                                        _regenerateSuggestedId,
-                                                    icon: Icon(
-                                                      Icons.autorenew_rounded,
-                                                      size: 18,
-                                                      color: cleanIconColor,
-                                                    ),
-                                                  ),
-                                                ),
-                                                const SizedBox(height: 14),
-
-                                                // Campo 3: Contraseña
-                                                _buildCrystalTextField(
-                                                  label: 'CONTRASEÑA',
-                                                  hint: 'Mínimo 6 caracteres',
-                                                  controller:
-                                                      _passwordController,
-                                                  focusNode: _passFocus,
-                                                  isFocused:
-                                                      _focusedField == 'pass',
-                                                  obscureText: _obscurePassword,
-                                                  labelColor: cleanLabelText,
-                                                  textColor: textMain,
-                                                  mutedColor: textMuted,
-                                                  fillColor:
-                                                      _focusedField == 'pass'
-                                                          ? inputFocusedBg
-                                                          : inputGlassBg,
-                                                  borderColor:
-                                                      _focusedField == 'pass'
-                                                          ? cleanIconColor
-                                                          : glassBorder,
-                                                  prefixWidget: Icon(
-                                                    Icons.lock_outline_rounded,
-                                                    size: 18,
-                                                    color: cleanIconColor,
-                                                  ),
-                                                  suffixWidget: IconButton(
-                                                    onPressed: () {
-                                                      setState(() {
-                                                        _obscurePassword =
-                                                            !_obscurePassword;
-                                                      });
-                                                    },
-                                                    icon: Icon(
-                                                      _obscurePassword
-                                                          ? Icons
-                                                              .visibility_off_outlined
-                                                          : Icons
-                                                              .visibility_outlined,
-                                                      size: 18,
-                                                      color: textMuted,
-                                                    ),
-                                                  ),
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-
-                                          // Arista de brillo especular bicolor (Verdoso-Aqua + Violeta)
-                                          Positioned(
-                                            top: 0,
-                                            left: 24,
-                                            right: 24,
-                                            child: IgnorePointer(
-                                              child: Container(
-                                                height: 1.8,
-                                                decoration: BoxDecoration(
-                                                  gradient: LinearGradient(
-                                                    colors: [
-                                                      Colors.transparent,
-                                                      const Color(0xFF5EEAD4),
-                                                      _alpha(
-                                                        Colors.white,
-                                                        0.98,
-                                                      ),
-                                                      const Color(0xFFC084FC),
-                                                      Colors.transparent,
-                                                    ],
-                                                  ),
-                                                ),
-                                              ),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
+                                  suffixWidget: IconButton(
+                                    tooltip: 'Generar otro ID',
+                                    onPressed: _regenerateSuggestedId,
+                                    icon: Icon(
+                                      Icons.autorenew_rounded,
+                                      size: 18,
+                                      color: cleanIconColor,
                                     ),
                                   ),
                                 ),
+                                const SizedBox(height: 14),
 
-                                                                const SizedBox(height: 20),
-
-                                // SEPARADOR + BOTÓN CÁPSULA DE GOOGLE
-                                _buildStaggeredEnter(
-                                  intervalStart: 0.35,
-                                  intervalEnd: 0.95,
-                                  child: Column(
-                                    children: [
-                                      Row(
-                                        children: [
-                                          Expanded(
-                                            child: Divider(
-                                              color: _alpha(textMuted, 0.25),
-                                              thickness: 1,
-                                            ),
-                                          ),
-                                          Padding(
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 12,
-                                            ),
-                                            child: Text(
-                                              'O CONTINUAR CON',
-                                              style: TextStyle(
-                                                fontFamily: 'monospace',
-                                                fontSize: 10,
-                                                fontWeight: FontWeight.w700,
-                                                letterSpacing: 1.4,
-                                                color: _alpha(textMuted, 0.78),
-                                              ),
-                                            ),
-                                          ),
-                                          Expanded(
-                                            child: Divider(
-                                              color: _alpha(textMuted, 0.25),
-                                              thickness: 1,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                      const SizedBox(height: 14),
-                                      GestureDetector(
-                                        onTap: _isLoading
-                                            ? null
-                                            : _handleGoogleContinue,
-                                        child: ClipRRect(
-                                          borderRadius:
-                                              BorderRadius.circular(18),
-                                          child: BackdropFilter(
-                                            filter: ImageFilter.blur(
-                                              sigmaX: 18,
-                                              sigmaY: 18,
-                                            ),
-                                            child: Container(
-                                              width: double.infinity,
-                                              height: 50,
-                                              decoration: BoxDecoration(
-                                                borderRadius:
-                                                    BorderRadius.circular(18),
-                                                color: pillGlassBg,
-                                                border: Border.all(
-                                                  color: glassBorder,
-                                                  width: 1.2,
-                                                ),
-                                              ),
-                                              child: Row(
-                                                mainAxisAlignment:
-                                                    MainAxisAlignment.center,
-                                                children: [
-                                                  const CustomPaint(
-                                                    size: Size(20, 20),
-                                                    painter:
-                                                        _GoogleLogoPainter(),
-                                                  ),
-                                                  const SizedBox(width: 10),
-                                                  Text(
-                                                    'Continuar con Google',
-                                                    style: TextStyle(
-                                                      fontSize: 13.5,
-                                                      fontWeight:
-                                                          FontWeight.w700,
-                                                      color: textMain,
-                                                    ),
-                                                  ),
-                                                ],
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                    ],
+                                // Campo 3: Contraseña
+                                _buildCrystalTextField(
+                                  label: 'CONTRASEÑA',
+                                  hint: 'Mínimo 6 caracteres',
+                                  controller: _passwordController,
+                                  focusNode: _passFocus,
+                                  isFocused: _focusedField == 'pass',
+                                  obscureText: _obscurePassword,
+                                  labelColor: cleanLabelText,
+                                  textColor: textMain,
+                                  mutedColor: textMuted,
+                                  fillColor: _focusedField == 'pass'
+                                      ? inputFocusedBg
+                                      : inputGlassBg,
+                                  borderColor: _focusedField == 'pass'
+                                      ? cleanIconColor
+                                      : glassBorder,
+                                  prefixWidget: Icon(
+                                    Icons.lock_outline_rounded,
+                                    size: 18,
+                                    color: cleanIconColor,
+                                  ),
+                                  suffixWidget: IconButton(
+                                    onPressed: () {
+                                      setState(() {
+                                        _obscurePassword = !_obscurePassword;
+                                      });
+                                    },
+                                    icon: Icon(
+                                      _obscurePassword
+                                          ? Icons.visibility_off_outlined
+                                          : Icons.visibility_outlined,
+                                      size: 18,
+                                      color: textMuted,
+                                    ),
                                   ),
                                 ),
                               ],
                             ),
                           ),
-                        ),
-                      ),
 
-                      // 3. BOTÓN FINAL: "Crear cuenta"
-                      _buildStaggeredEnter(
-                        intervalStart: 0.40,
-                        intervalEnd: 1.0,
-                        child: GestureDetector(
-                          onTap: _isLoading ? null : _handleRegisterSubmit,
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(20),
-                            child: BackdropFilter(
-                              filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
+                          // Arista de brillo especular bicolor (Verdoso-Aqua + Violeta)
+                          Positioned(
+                            top: 0,
+                            left: 24,
+                            right: 24,
+                            child: IgnorePointer(
                               child: Container(
-                                width: double.infinity,
-                                height: 54,
-                                padding:
-                                    const EdgeInsets.symmetric(horizontal: 22),
+                                height: 1.8,
                                 decoration: BoxDecoration(
-                                  borderRadius: BorderRadius.circular(20),
-                                  border: Border.all(
-                                    color: glassBorder,
-                                    width: 1.4,
-                                  ),
                                   gradient: LinearGradient(
-                                    begin: Alignment.topLeft,
-                                    end: Alignment.bottomRight,
-                                    colors: isDark
-                                        ? [
-                                            _alpha(
-                                              const Color(0xFF14B8A6),
-                                              0.22,
-                                            ),
-                                            _alpha(
-                                              const Color(0xFF6F56D9),
-                                              0.24,
-                                            ),
-                                          ]
-                                        : [
-                                            _alpha(
-                                              const Color(0xFFCCFBF1),
-                                              0.68,
-                                            ),
-                                            _alpha(
-                                              const Color(0xFFE9D5FF),
-                                              0.58,
-                                            ),
-                                            _alpha(
-                                              const Color(0xFFF3E8FF),
-                                              0.68,
-                                            ),
-                                          ],
+                                    colors: [
+                                      Colors.transparent,
+                                      const Color(0xFF5EEAD4),
+                                      _alpha(Colors.white, 0.98),
+                                      const Color(0xFFC084FC),
+                                      Colors.transparent,
+                                    ],
                                   ),
                                 ),
-                                child: Row(
-                                  mainAxisAlignment:
-                                      MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    Text(
-                                      _isLoading
-                                          ? 'PROCESANDO...'
-                                          : 'CREAR CUENTA',
-                                      style: TextStyle(
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.w800,
-                                        letterSpacing: 1.5,
-                                        color: isDark
-                                            ? textMain
-                                            : const Color(0xFF3B1D7A),
-                                      ),
-                                    ),
-                                    Container(
-                                      width: 32,
-                                      height: 32,
-                                      decoration: BoxDecoration(
-                                        color: pillGlassBg,
-                                        borderRadius: BorderRadius.circular(11),
-                                        border: Border.all(color: glassBorder),
-                                      ),
-                                      alignment: Alignment.center,
-                                      child: Icon(
-                                        Icons.arrow_forward_rounded,
-                                        size: 17,
-                                        color: cleanAccentText,
-                                      ),
-                                    ),
-                                  ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+
+                const SizedBox(height: 20),
+
+                // SEPARADOR + BOTÓN CÁPSULA DE GOOGLE
+                _buildStaggeredEnter(
+                  intervalStart: 0.35,
+                  intervalEnd: 0.95,
+                  child: Column(
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Divider(
+                              color: _alpha(textMuted, 0.25),
+                              thickness: 1,
+                            ),
+                          ),
+                          Flexible(
+                            flex: 4,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                              ),
+                              child: Text(
+                                'O CONTINUAR CON',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontFamily: 'monospace',
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: 1.4,
+                                  color: _alpha(textMuted, 0.78),
                                 ),
+                              ),
+                            ),
+                          ),
+                          Expanded(
+                            child: Divider(
+                              color: _alpha(textMuted, 0.25),
+                              thickness: 1,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 14),
+                      GestureDetector(
+                        onTap: _isLoading ? null : _handleGoogleContinue,
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(18),
+                          child: BackdropFilter(
+                            filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+                            child: Container(
+                              width: double.infinity,
+                              constraints: const BoxConstraints(minHeight: 50),
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(18),
+                                color: pillGlassBg,
+                                border: Border.all(
+                                  color: glassBorder,
+                                  width: 1.2,
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  const CustomPaint(
+                                    size: Size(20, 20),
+                                    painter: _GoogleLogoPainter(),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Flexible(
+                                    child: Text(
+                                      'Continuar con Google',
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                        fontSize: 13.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: textMain,
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
                           ),
                         ),
                       ),
                     ],
+                  ),
+                ),
+              ],
+            ),
+            footer: _buildStaggeredEnter(
+              intervalStart: 0.40,
+              intervalEnd: 1.0,
+              child: GestureDetector(
+                onTap: _isLoading ? null : _handleRegisterSubmit,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(20),
+                  child: BackdropFilter(
+                    filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
+                    child: Container(
+                      width: double.infinity,
+                      constraints: const BoxConstraints(minHeight: 54),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 20,
+                        vertical: 10,
+                      ),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(color: glassBorder, width: 1.4),
+                        gradient: LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: isDark
+                              ? [
+                                  _alpha(const Color(0xFF14B8A6), 0.22),
+                                  _alpha(const Color(0xFF6F56D9), 0.24),
+                                ]
+                              : [
+                                  _alpha(const Color(0xFFCCFBF1), 0.68),
+                                  _alpha(const Color(0xFFE9D5FF), 0.58),
+                                  _alpha(const Color(0xFFF3E8FF), 0.68),
+                                ],
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Flexible(
+                            child: Text(
+                              _isLoading ? 'PROCESANDO...' : 'CREAR CUENTA',
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 1.5,
+                                color: isDark
+                                    ? textMain
+                                    : const Color(0xFF3B1D7A),
+                              ),
+                            ),
+                          ),
+                          Container(
+                            width: 32,
+                            height: 32,
+                            decoration: BoxDecoration(
+                              color: pillGlassBg,
+                              borderRadius: BorderRadius.circular(11),
+                              border: Border.all(color: glassBorder),
+                            ),
+                            alignment: Alignment.center,
+                            child: Icon(
+                              Icons.arrow_forward_rounded,
+                              size: 17,
+                              color: cleanAccentText,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -1173,10 +1082,7 @@ Route<void> _buildLoginRoute({String? initialUser}) {
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
                 gradient: RadialGradient(
-                  colors: [
-                    _alpha(glowColor, 0.34),
-                    Colors.transparent,
-                  ],
+                  colors: [_alpha(glowColor, 0.34), Colors.transparent],
                 ),
               ),
             ),
@@ -1193,9 +1099,10 @@ Route<void> _buildLoginRoute({String? initialUser}) {
     required double intervalEnd,
     required Widget child,
   }) {
-    final curve = CurvedAnimation(
-      parent: _enterController,
-      curve: Interval(intervalStart, intervalEnd, curve: Curves.easeOutCubic),
+    final curve = _enterController.drive(
+      CurveTween(
+        curve: Interval(intervalStart, intervalEnd, curve: Curves.easeOutCubic),
+      ),
     );
     return AnimatedBuilder(
       animation: curve,

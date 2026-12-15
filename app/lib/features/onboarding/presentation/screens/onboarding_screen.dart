@@ -1,9 +1,13 @@
 import 'dart:math' as math;
 import 'dart:ui';
-import 'package:flutter/material.dart';
-import '../../../../core/theme/app_colors.dart';
-import '../../../settings/presentation/screens/theme_customization_screen.dart';
 
+import 'package:flutter/material.dart';
+
+import '../../../../core/theme/app_colors.dart';
+import '../../../../core/widgets/entry_layout.dart';
+import '../../../../core/widgets/kadir_motion.dart';
+import '../../../../core/widgets/screen_transitions.dart';
+import '../../../settings/presentation/screens/theme_customization_screen.dart';
 
 class _OnboardingSlideData {
   final String step;
@@ -75,6 +79,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
     with SingleTickerProviderStateMixin {
   late final AnimationController _ambientController;
   int _currentStep = 0;
+  bool _backwards = false;
 
   @override
   void initState() {
@@ -82,7 +87,13 @@ class _OnboardingScreenState extends State<OnboardingScreen>
     _ambientController = AnimationController(
       vsync: this,
       duration: const Duration(seconds: 12),
-    )..repeat();
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    syncAmbientMotion(context, _ambientController);
   }
 
   @override
@@ -90,30 +101,38 @@ class _OnboardingScreenState extends State<OnboardingScreen>
     _ambientController.dispose();
     super.dispose();
   }
-    void _finishOnboarding() {
-  if (widget.onComplete != null) {
-    widget.onComplete!();
-  } else {
-    Navigator.of(context).pushReplacement(
-      MaterialPageRoute(
-        builder: (_) => ThemeCustomizationScreen(
-          initialMode: widget.initialPalette,
+
+  void _finishOnboarding() {
+    if (widget.onComplete != null) {
+      widget.onComplete!();
+    } else {
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute(
+          builder: (_) =>
+              ThemeCustomizationScreen(initialMode: widget.initialPalette),
         ),
-      ),
-    );
+      );
+    }
   }
-}
+
+  void _showStep(int step) {
+    setState(() {
+      _backwards = step < _currentStep;
+      _currentStep = step;
+    });
+  }
 
   void _handleNext() {
     if (_currentStep < _kSlides.length - 1) {
-      setState(() => _currentStep++);
+      _showStep(_currentStep + 1);
     } else {
       _finishOnboarding();
     }
   }
+
   void _handleBack() {
     if (_currentStep > 0) {
-      setState(() => _currentStep--);
+      _showStep(_currentStep - 1);
     }
   }
 
@@ -141,24 +160,26 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                   children: [
                     // Orbe Difuminado Primario (Reacciona al paso + movimiento continuo)
                     AnimatedAlign(
-                      duration: const Duration(milliseconds: 900),
+                      duration: MediaQuery.disableAnimationsOf(context)
+                          ? Duration.zero
+                          : const Duration(milliseconds: 900),
                       curve: Curves.easeOutCubic,
-                      alignment: Alignment(
-                        slide.orb1Align.x + dx1,
-                        slide.orb1Align.y + dy1,
-                      ),
-                      child: ImageFiltered(
-                        imageFilter: ImageFilter.blur(sigmaX: 52, sigmaY: 52),
-                        child: Container(
-                          width: 280,
-                          height: 280,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            gradient: RadialGradient(
-                              colors: [
-                                _alpha(colors.primary, 0.22),
-                                _alpha(colors.primary, 0.0),
-                              ],
+                      alignment: slide.orb1Align,
+                      child: Transform.translate(
+                        offset: Offset(dx1 * 100, dy1 * 100),
+                        child: ImageFiltered(
+                          imageFilter: ImageFilter.blur(sigmaX: 52, sigmaY: 52),
+                          child: Container(
+                            width: 280,
+                            height: 280,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              gradient: RadialGradient(
+                                colors: [
+                                  _alpha(colors.primary, 0.22),
+                                  _alpha(colors.primary, 0.0),
+                                ],
+                              ),
                             ),
                           ),
                         ),
@@ -167,24 +188,26 @@ class _OnboardingScreenState extends State<OnboardingScreen>
 
                     // Orbe Difuminado Secundario (Violeta/Lavanda)
                     AnimatedAlign(
-                      duration: const Duration(milliseconds: 900),
+                      duration: MediaQuery.disableAnimationsOf(context)
+                          ? Duration.zero
+                          : const Duration(milliseconds: 900),
                       curve: Curves.easeOutCubic,
-                      alignment: Alignment(
-                        slide.orb2Align.x + dx2,
-                        slide.orb2Align.y + dy2,
-                      ),
-                      child: ImageFiltered(
-                        imageFilter: ImageFilter.blur(sigmaX: 56, sigmaY: 56),
-                        child: Container(
-                          width: 280,
-                          height: 280,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            gradient: RadialGradient(
-                              colors: [
-                                _alpha(colors.secondary, 0.20),
-                                _alpha(colors.secondary, 0.0),
-                              ],
+                      alignment: slide.orb2Align,
+                      child: Transform.translate(
+                        offset: Offset(dx2 * 100, dy2 * 100),
+                        child: ImageFiltered(
+                          imageFilter: ImageFilter.blur(sigmaX: 56, sigmaY: 56),
+                          child: Container(
+                            width: 280,
+                            height: 280,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              gradient: RadialGradient(
+                                colors: [
+                                  _alpha(colors.secondary, 0.20),
+                                  _alpha(colors.secondary, 0.0),
+                                ],
+                              ),
                             ),
                           ),
                         ),
@@ -207,46 +230,22 @@ class _OnboardingScreenState extends State<OnboardingScreen>
           ),
 
           // 2. CONTENIDO PRINCIPAL CON SAFEAREA
-          SafeArea(
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 460),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 22,
-                    vertical: 18,
-                  ),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      // CABECERA SUPERIOR LIMPIA (Solo botón Omitir a la derecha)
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.end,
-                        children: [
-                          _buildSkipButton(colors),
-                        ],
-                      ),
-
-                      // PANEL CENTRAL EN GLASSMORPHISM CON TRANSICIÓN DE ENFOQUE
-                      Expanded(
-                        child: Center(
-                          child: _buildGlassStageCard(colors, slide),
-                        ),
-                      ),
-
-                      // PIE DE NAVEGACIÓN: INDICADORES + BOTONES GLASSMORPHISM
-                      Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          _buildStepIndicators(colors),
-                          const SizedBox(height: 16),
-                          _buildBottomNavigation(colors),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ),
+          EntryLayout(
+            header: Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [_buildSkipButton(colors)],
+            ),
+            body: MediaQuery.withClampedTextScaling(
+              maxScaleFactor: 1.3,
+              child: _buildGlassStageCard(colors, slide),
+            ),
+            footer: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _buildStepIndicators(colors),
+                const SizedBox(height: 16),
+                _buildBottomNavigation(colors),
+              ],
             ),
           ),
         ],
@@ -266,12 +265,12 @@ class _OnboardingScreenState extends State<OnboardingScreen>
           ),
           child: InkWell(
             onTap: () {
-        if (widget.onSkip != null) {
-          widget.onSkip!();
+              if (widget.onSkip != null) {
+                widget.onSkip!();
               } else {
-            _finishOnboarding();
-               }
-                },  
+                _finishOnboarding();
+              }
+            },
             borderRadius: BorderRadius.circular(999),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
@@ -292,10 +291,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
     );
   }
 
-  Widget _buildGlassStageCard(
-    AppColors colors,
-    _OnboardingSlideData slide,
-  ) {
+  Widget _buildGlassStageCard(AppColors colors, _OnboardingSlideData slide) {
     final stageBg = colors.isDark
         ? _alpha(const Color(0xFF101726), 0.72)
         : _alpha(Colors.white, 0.76);
@@ -310,7 +306,9 @@ class _OnboardingScreenState extends State<OnboardingScreen>
         filter: ImageFilter.blur(sigmaX: 34, sigmaY: 34),
         child: Container(
           width: double.infinity,
-          padding: const EdgeInsets.all(28),
+          padding: EdgeInsets.all(
+            MediaQuery.sizeOf(context).width < 380 ? 18 : 26,
+          ),
           decoration: BoxDecoration(
             color: stageBg,
             borderRadius: BorderRadius.circular(32),
@@ -331,14 +329,14 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                       _alpha(const Color(0xFF101726), 0.75),
                     ]
                   : widget.initialPalette == KadirPaletteMode.prisma
-                      ? [
-                          _alpha(const Color(0xFFFFEAE2), 0.55),
-                          _alpha(Colors.white, 0.78),
-                        ]
-                      : [
-                          _alpha(const Color(0xFFE1F6F5), 0.55),
-                          _alpha(Colors.white, 0.78),
-                        ],
+                  ? [
+                      _alpha(const Color(0xFFFFEAE2), 0.55),
+                      _alpha(Colors.white, 0.78),
+                    ]
+                  : [
+                      _alpha(const Color(0xFFE1F6F5), 0.55),
+                      _alpha(Colors.white, 0.78),
+                    ],
             ),
           ),
           child: Stack(
@@ -370,22 +368,8 @@ class _OnboardingScreenState extends State<OnboardingScreen>
               ),
 
               // Contenido con transición suave al cambiar de paso
-              AnimatedSwitcher(
-                duration: const Duration(milliseconds: 420),
-                switchInCurve: Curves.easeOutCubic,
-                switchOutCurve: Curves.easeInCubic,
-                transitionBuilder: (child, animation) {
-                  return FadeTransition(
-                    opacity: animation,
-                    child: SlideTransition(
-                      position: Tween<Offset>(
-                        begin: const Offset(0.0, 0.04),
-                        end: Offset.zero,
-                      ).animate(animation),
-                      child: child,
-                    ),
-                  );
-                },
+              KadirScreenSwitcher(
+                backwards: _backwards,
                 child: Column(
                   key: ValueKey<String>(slide.step),
                   mainAxisSize: MainAxisSize.min,
@@ -415,36 +399,40 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                           ),
                         ),
 
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            CustomPaint(
-                              size: const Size(11, 11),
-                              painter: _FourPointStarPainter(
-                                color: colors.primary,
-                              ),
-                            ),
-                            const SizedBox(width: 7),
-                            ShaderMask(
-                              shaderCallback: (bounds) => LinearGradient(
-                                colors: [
-                                  colors.textMain,
-                                  colors.primary,
-                                  colors.secondary,
-                                ],
-                              ).createShader(bounds),
-                              child: Text(
-                                slide.tag,
-                                style: const TextStyle(
-                                  fontFamily: 'monospace',
-                                  fontSize: 10.5,
-                                  fontWeight: FontWeight.w800,
-                                  letterSpacing: 2.4,
-                                  color: Colors.white,
+                        Flexible(
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              CustomPaint(
+                                size: const Size(11, 11),
+                                painter: _FourPointStarPainter(
+                                  color: colors.primary,
                                 ),
                               ),
-                            ),
-                          ],
+                              const SizedBox(width: 7),
+                              Flexible(
+                                child: ShaderMask(
+                                  shaderCallback: (bounds) => LinearGradient(
+                                    colors: [
+                                      colors.textMain,
+                                      colors.primary,
+                                      colors.secondary,
+                                    ],
+                                  ).createShader(bounds),
+                                  child: Text(
+                                    slide.tag,
+                                    style: const TextStyle(
+                                      fontFamily: 'monospace',
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w800,
+                                      letterSpacing: 2.4,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ],
                     ),
@@ -534,9 +522,11 @@ class _OnboardingScreenState extends State<OnboardingScreen>
       children: List.generate(_kSlides.length, (index) {
         final isActive = index == _currentStep;
         return GestureDetector(
-          onTap: () => setState(() => _currentStep = index),
+          onTap: () => _showStep(index),
           child: AnimatedContainer(
-            duration: const Duration(milliseconds: 300),
+            duration: MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : const Duration(milliseconds: 300),
             margin: const EdgeInsets.symmetric(horizontal: 5),
             width: isActive ? 34 : 9,
             height: 8,
@@ -548,8 +538,8 @@ class _OnboardingScreenState extends State<OnboardingScreen>
               color: isActive
                   ? null
                   : colors.isDark
-                      ? _alpha(Colors.white, 0.20)
-                      : _alpha(const Color(0xFF172638), 0.18),
+                  ? _alpha(Colors.white, 0.20)
+                  : _alpha(const Color(0xFF172638), 0.18),
             ),
           ),
         );
@@ -562,6 +552,9 @@ class _OnboardingScreenState extends State<OnboardingScreen>
         ? _alpha(const Color(0xFF101726), 0.68)
         : _alpha(Colors.white, 0.78);
 
+    final compact =
+        MediaQuery.sizeOf(context).width < 400 ||
+        MediaQuery.textScalerOf(context).scale(14) > 16;
     return Row(
       children: [
         if (_currentStep > 0) ...[
@@ -570,25 +563,32 @@ class _OnboardingScreenState extends State<OnboardingScreen>
             child: BackdropFilter(
               filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
               child: SizedBox(
-                width: 112,
+                width: compact ? 54 : 96,
                 height: 54,
                 child: OutlinedButton(
                   onPressed: _handleBack,
                   style: OutlinedButton.styleFrom(
+                    padding: EdgeInsets.zero,
                     backgroundColor: colors.glassSurface,
                     side: BorderSide(color: colors.glassBorder),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(20),
                     ),
                   ),
-                  child: Text(
-                    'Atrás',
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                      color: colors.textMain,
-                    ),
-                  ),
+                  child: compact
+                      ? Icon(
+                          Icons.arrow_back_rounded,
+                          semanticLabel: 'Atrás',
+                          color: colors.textMain,
+                        )
+                      : Text(
+                          'Atrás',
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                            color: colors.textMain,
+                          ),
+                        ),
                 ),
               ),
             ),
@@ -603,7 +603,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
             child: BackdropFilter(
               filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
               child: Container(
-                height: 54,
+                constraints: const BoxConstraints(minHeight: 54),
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(20),
                   gradient: LinearGradient(
@@ -633,21 +633,26 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                     onTap: _handleNext,
                     borderRadius: BorderRadius.circular(20),
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 22),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
+                      ),
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Text(
-                            _currentStep == _kSlides.length - 1
-                                ? 'COMENZAR AHORA'
-                                : 'SIGUIENTE PASO',
-                            style: TextStyle(
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: 1.4,
-                              color: colors.isDark
-                                  ? colors.textMain
-                                  : const Color(0xFF3B1D7A),
+                          Flexible(
+                            child: Text(
+                              _currentStep == _kSlides.length - 1
+                                  ? (compact ? 'COMENZAR' : 'COMENZAR AHORA')
+                                  : (compact ? 'SIGUIENTE' : 'SIGUIENTE PASO'),
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 1.4,
+                                color: colors.isDark
+                                    ? colors.textMain
+                                    : const Color(0xFF3B1D7A),
+                              ),
                             ),
                           ),
                           Container(

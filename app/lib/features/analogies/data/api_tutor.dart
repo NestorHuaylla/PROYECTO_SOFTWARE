@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import '../../auth/data/auth_service.dart';
 import '../../auth/data/trusted_endpoint.dart';
 import '../domain/tutor.dart';
 
@@ -26,19 +27,17 @@ class ApiTutor implements AnalogyTutor {
         'Revisa la dirección del tutor en la configuración de la app.',
       );
     }
-    final token = accessToken();
-    if (token == null || token.isEmpty) {
+    if (accessToken()?.isNotEmpty != true) {
       throw const TutorApiError('Inicia sesión para consultar al tutor.');
     }
-    final post = client?.post ?? http.post;
-    final response = await post(
+    final response = await AuthService.authorized(
       endpoint,
-      headers: {
-        'Content-Type': 'application/json; charset=utf-8',
-        'Authorization': 'Bearer $token',
-      },
-      body: jsonEncode({'accion': action, ...data}),
-    ).timeout(const Duration(seconds: 30));
+      method: 'POST',
+      token: accessToken,
+      data: {'accion': action, ...data},
+      client: client,
+      timeout: const Duration(seconds: 30),
+    );
     if (response.statusCode == 401 || response.statusCode == 403) {
       throw const TutorApiError('Tu sesión expiró. Vuelve a iniciar sesión.');
     }

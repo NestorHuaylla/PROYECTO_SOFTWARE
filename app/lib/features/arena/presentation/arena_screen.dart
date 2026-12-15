@@ -415,9 +415,12 @@ class _ArenaScreenState extends State<ArenaScreen> with WidgetsBindingObserver {
             textAlign: TextAlign.center,
             style: _style(13),
           ),
-          Text(
-            '$points',
-            style: _style(30, color: color, weight: FontWeight.w800),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              '$points',
+              style: _style(30, color: color, weight: FontWeight.w800),
+            ),
           ),
         ],
       ),
@@ -648,9 +651,12 @@ class _ArenaScreenState extends State<ArenaScreen> with WidgetsBindingObserver {
             tooltip: 'Volver',
             icon: const Icon(Icons.arrow_back_rounded),
           ),
-          title: Text(
-            c.showingHistory && c.room == null ? 'Mis resultados' : 'Arena',
-            style: _style(21, weight: FontWeight.w800),
+          title: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              c.showingHistory && c.room == null ? 'Mis resultados' : 'Arena',
+              style: _style(21, weight: FontWeight.w800),
+            ),
           ),
           actions: [
             if (!c.active && !c.showingHistory && c.room == null)

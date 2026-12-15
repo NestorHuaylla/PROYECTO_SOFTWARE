@@ -1,8 +1,14 @@
 import 'dart:math' as math;
 import 'dart:ui';
+
 import 'package:flutter/material.dart';
+
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/widgets/entry_layout.dart';
+import '../../../../core/widgets/kadir_motion.dart';
+import '../../../../core/widgets/screen_transitions.dart';
 import '../../../auth/presentation/screen/register_screen.dart';
+
 /// Datos visuales propios de esta pantalla (no son colores de la paleta oficial)
 class _ThemeCardMeta {
   final String modeBadge;
@@ -72,7 +78,13 @@ class _ThemeCustomizationScreenState extends State<ThemeCustomizationScreen>
     _ambientController = AnimationController(
       vsync: this,
       duration: const Duration(seconds: 12),
-    )..repeat();
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    syncAmbientMotion(context, _ambientController);
   }
 
   @override
@@ -83,8 +95,10 @@ class _ThemeCustomizationScreenState extends State<ThemeCustomizationScreen>
 
   void _selectPalette(KadirPaletteMode mode) {
     setState(() => _selectedMode = mode);
+    KadirPaletteChanged(mode).dispatch(context);
     widget.onThemeChanged?.call(mode);
   }
+
   void _handleBack() {
     if (widget.onBack != null) {
       widget.onBack!();
@@ -106,6 +120,7 @@ class _ThemeCustomizationScreenState extends State<ThemeCustomizationScreen>
   }
 
   void _handleSkip() {
+    KadirPaletteChanged(widget.initialMode).dispatch(context);
     if (widget.onConfirm != null) {
       widget.onThemeChanged?.call(widget.initialMode);
       widget.onConfirm!();
@@ -117,12 +132,15 @@ class _ThemeCustomizationScreenState extends State<ThemeCustomizationScreen>
       );
     }
   }
+
   @override
   Widget build(BuildContext context) {
-final colors = AppColors.fromMode(_selectedMode);
-final meta = _ThemeCardMeta.of(_selectedMode);
+    final colors = AppColors.fromMode(_selectedMode);
+    final meta = _ThemeCardMeta.of(_selectedMode);
     return AnimatedContainer(
-      duration: const Duration(milliseconds: 450),
+      duration: MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : const Duration(milliseconds: 450),
       curve: Curves.easeOutCubic,
       color: colors.bgMain,
       child: Scaffold(
@@ -144,24 +162,29 @@ final meta = _ThemeCardMeta.of(_selectedMode);
                     children: [
                       // Orbe Difuminado Primario
                       AnimatedAlign(
-                        duration: const Duration(milliseconds: 900),
+                        duration: MediaQuery.disableAnimationsOf(context)
+                            ? Duration.zero
+                            : const Duration(milliseconds: 900),
                         curve: Curves.easeOutCubic,
-                        alignment: Alignment(
-                          meta.orbAlign.x + dx1,
-                          meta.orbAlign.y + dy1,
-                        ),
-                        child: ImageFiltered(
-                          imageFilter: ImageFilter.blur(sigmaX: 52, sigmaY: 52),
-                          child: Container(
-                            width: 280,
-                            height: 280,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              gradient: RadialGradient(
-                                colors: [
-                                  _alpha(colors.primary, 0.22),
-                                  _alpha(colors.primary, 0.0),
-                                ],
+                        alignment: meta.orbAlign,
+                        child: Transform.translate(
+                          offset: Offset(dx1 * 100, dy1 * 100),
+                          child: ImageFiltered(
+                            imageFilter: ImageFilter.blur(
+                              sigmaX: 52,
+                              sigmaY: 52,
+                            ),
+                            child: Container(
+                              width: 280,
+                              height: 280,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                gradient: RadialGradient(
+                                  colors: [
+                                    _alpha(colors.primary, 0.22),
+                                    _alpha(colors.primary, 0.0),
+                                  ],
+                                ),
                               ),
                             ),
                           ),
@@ -205,58 +228,29 @@ final meta = _ThemeCardMeta.of(_selectedMode);
             ),
 
             // 2. CONTENIDO PRINCIPAL EN FORMATO MÓVIL (maxWidth: 460)
-            SafeArea(
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 460),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 22,
-                      vertical: 18,
-                    ),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        // CABECERA SUPERIOR LIMPIA (Botón Volver + Botón Omitir)
-                        _buildTopHeader(colors),
-
-                        // BLOQUE CENTRAL: TÍTULO + 3 TARJETAS DE PALETA
-                        Expanded(
-                          child: Center(
-                            child: SingleChildScrollView(
-                              physics: const BouncingScrollPhysics(),
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  _buildTitleSection(colors),
-                                  const SizedBox(height: 24),
-                                  ...KadirPaletteMode.values.map((m) {
-                                    final item = AppColors.fromMode(m);
-                                    return Padding(
-                                      padding: const EdgeInsets.only(bottom: 14),
-                                      child: _buildPaletteCard(
-                                        mode: m,
-                                        itemColors: item,
-                                        activeColors: colors,
-                                        isSelected: _selectedMode == m,
-                                      ),
-                                    );
-                                  }),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-
-                        // PIE DE ACCIÓN EN GLASSMORPHISM
-                        _buildContinueButton(colors),
-                      ],
-                    ),
-                  ),
-                ),
+            EntryLayout(
+              header: _buildTopHeader(colors),
+              body: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _buildTitleSection(colors),
+                  const SizedBox(height: 24),
+                  ...KadirPaletteMode.values.map((m) {
+                    final item = AppColors.fromMode(m);
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 14),
+                      child: _buildPaletteCard(
+                        mode: m,
+                        itemColors: item,
+                        activeColors: colors,
+                        isSelected: _selectedMode == m,
+                      ),
+                    );
+                  }),
+                ],
               ),
+              footer: _buildContinueButton(colors),
             ),
           ],
         ),
@@ -344,18 +338,20 @@ final meta = _ThemeCardMeta.of(_selectedMode);
               painter: _FourPointStarPainter(color: colors.primary),
             ),
             const SizedBox(width: 8),
-            ShaderMask(
-              shaderCallback: (bounds) => LinearGradient(
-                colors: [colors.textMain, colors.primary, colors.secondary],
-              ).createShader(bounds),
-              child: const Text(
-                'ATMÓSFERA VISUAL',
-                style: TextStyle(
-                  fontFamily: 'monospace',
-                  fontSize: 10.5,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 2.5,
-                  color: Colors.white,
+            Flexible(
+              child: ShaderMask(
+                shaderCallback: (bounds) => LinearGradient(
+                  colors: [colors.textMain, colors.primary, colors.secondary],
+                ).createShader(bounds),
+                child: const Text(
+                  'ATMÓSFERA VISUAL',
+                  style: TextStyle(
+                    fontFamily: 'monospace',
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 2.5,
+                    color: Colors.white,
+                  ),
                 ),
               ),
             ),
@@ -365,7 +361,7 @@ final meta = _ThemeCardMeta.of(_selectedMode);
 
         // Título: "Elige tu propio" (cursiva con subrayado) + "espacio." (negrita)
         Wrap(
-          crossAxisAlignment: WrapCrossAlignment.end,
+          crossAxisAlignment: WrapCrossAlignment.start,
           spacing: 8,
           runSpacing: 4,
           children: [
@@ -439,12 +435,16 @@ final meta = _ThemeCardMeta.of(_selectedMode);
       child: BackdropFilter(
         filter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 300),
+          duration: MediaQuery.disableAnimationsOf(context)
+              ? Duration.zero
+              : const Duration(milliseconds: 300),
           decoration: BoxDecoration(
             color: cardBg,
             borderRadius: BorderRadius.circular(24),
             border: Border.all(
-              color: isSelected ? activeColors.primary : activeColors.glassBorder,
+              color: isSelected
+                  ? activeColors.primary
+                  : activeColors.glassBorder,
               width: isSelected ? 1.8 : 1.0,
             ),
             boxShadow: isSelected
@@ -474,90 +474,102 @@ final meta = _ThemeCardMeta.of(_selectedMode);
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     // Izquierda: Mini-lienzo con esfera cromática + Nombre y Etiqueta
-                    Row(
-                      children: [
-                        Container(
-                          width: 48,
-                          height: 48,
-                          decoration: BoxDecoration(
-                            color: itemColors.bgMain,
-                            borderRadius: BorderRadius.circular(16),
-                            border: Border.all(color: _ThemeCardMeta.of(mode).previewBorder),
-                          ),
-                          child: Center(
-                            child: Container(
-                              width: 28,
-                              height: 28,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                gradient: LinearGradient(
-                                  begin: Alignment.topLeft,
-                                  end: Alignment.bottomRight,
-                                  colors: [
-                                    itemColors.primary,
-                                    itemColors.secondary,
-                                    itemColors.accent,
-                                  ],
+                    Expanded(
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 48,
+                            height: 48,
+                            decoration: BoxDecoration(
+                              color: itemColors.bgMain,
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(
+                                color: _ThemeCardMeta.of(mode).previewBorder,
+                              ),
+                            ),
+                            child: Center(
+                              child: Container(
+                                width: 28,
+                                height: 28,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  gradient: LinearGradient(
+                                    begin: Alignment.topLeft,
+                                    end: Alignment.bottomRight,
+                                    colors: [
+                                      itemColors.primary,
+                                      itemColors.secondary,
+                                      itemColors.accent,
+                                    ],
+                                  ),
                                 ),
                               ),
                             ),
                           ),
-                        ),
-                        const SizedBox(width: 14),
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              itemColors.name,
-                              style: TextStyle(
-                                fontSize: 18,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: -0.3,
-                                color: activeColors.textMain,
-                              ),
+                          const SizedBox(width: 14),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  itemColors.name,
+                                  style: TextStyle(
+                                    fontSize: 18,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: -0.3,
+                                    color: activeColors.textMain,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  _ThemeCardMeta.of(mode).modeBadge,
+                                  style: TextStyle(
+                                    fontFamily: 'monospace',
+                                    fontSize: 9.5,
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: 1.5,
+                                    color: activeColors.primary,
+                                  ),
+                                ),
+                              ],
                             ),
-                            const SizedBox(height: 2),
-                            Text(
-                              _ThemeCardMeta.of(mode).modeBadge,
-                              style: TextStyle(
-                                fontFamily: 'monospace',
-                                fontSize: 9.5,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: 1.5,
-                                color: activeColors.primary,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
+                          ),
+                        ],
+                      ),
                     ),
 
                     // Derecha: 3 círculos de muestra + Check de selección
                     Row(
                       children: [
-                        SizedBox(
-                          width: 40,
-                          height: 18,
-                          child: Stack(
-                            children: [
-                              Positioned(
-                                left: 0,
-                                child: _buildColorDot(itemColors.primary),
-                              ),
-                              Positioned(
-                                left: 11,
-                                child: _buildColorDot(itemColors.secondary),
-                              ),
-                              Positioned(
-                                left: 22,
-                                child: _buildColorDot(itemColors.accent),
-                              ),
-                            ],
+                        if (MediaQuery.sizeOf(context).width >= 375 &&
+                            MediaQuery.textScalerOf(context).scale(14) <=
+                                17) ...[
+                          SizedBox(
+                            width: 40,
+                            height: 18,
+                            child: Stack(
+                              children: [
+                                Positioned(
+                                  left: 0,
+                                  child: _buildColorDot(itemColors.primary),
+                                ),
+                                Positioned(
+                                  left: 11,
+                                  child: _buildColorDot(itemColors.secondary),
+                                ),
+                                Positioned(
+                                  left: 22,
+                                  child: _buildColorDot(itemColors.accent),
+                                ),
+                              ],
+                            ),
                           ),
-                        ),
-                        const SizedBox(width: 10),
+                          const SizedBox(width: 10),
+                        ],
                         AnimatedContainer(
-                          duration: const Duration(milliseconds: 250),
+                          duration: MediaQuery.disableAnimationsOf(context)
+                              ? Duration.zero
+                              : const Duration(milliseconds: 250),
                           width: 24,
                           height: 24,
                           decoration: BoxDecoration(
@@ -614,8 +626,10 @@ final meta = _ThemeCardMeta.of(_selectedMode);
       child: BackdropFilter(
         filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 350),
-          height: 54,
+          duration: MediaQuery.disableAnimationsOf(context)
+              ? Duration.zero
+              : const Duration(milliseconds: 350),
+          constraints: const BoxConstraints(minHeight: 54),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(20),
             gradient: LinearGradient(
@@ -627,15 +641,15 @@ final meta = _ThemeCardMeta.of(_selectedMode);
                       _alpha(const Color(0xFF49E0D3), 0.18),
                     ]
                   : _selectedMode == KadirPaletteMode.prisma
-                      ? [
-                          _alpha(const Color(0xFFFFE7DF), 0.88),
-                          _alpha(const Color(0xFFF3E8FF), 0.88),
-                        ]
-                      : [
-                          _alpha(const Color(0xFFF3E8FF), 0.85),
-                          _alpha(const Color(0xFFE1F6F5), 0.85),
-                          _alpha(const Color(0xFFFCE7F3), 0.85),
-                        ],
+                  ? [
+                      _alpha(const Color(0xFFFFE7DF), 0.88),
+                      _alpha(const Color(0xFFF3E8FF), 0.88),
+                    ]
+                  : [
+                      _alpha(const Color(0xFFF3E8FF), 0.85),
+                      _alpha(const Color(0xFFE1F6F5), 0.85),
+                      _alpha(const Color(0xFFFCE7F3), 0.85),
+                    ],
             ),
             border: Border.all(
               color: colors.isDark
@@ -650,17 +664,24 @@ final meta = _ThemeCardMeta.of(_selectedMode);
               onTap: _handleConfirm,
               borderRadius: BorderRadius.circular(20),
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 22),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 18,
+                  vertical: 10,
+                ),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text(
-                      'CONTINUAR CON ${colors.name.toUpperCase()}',
-                      style: TextStyle(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 1.4,
-                        color: colors.isDark ? colors.textMain : colors.primary,
+                    Flexible(
+                      child: Text(
+                        'CONTINUAR CON ${colors.name.toUpperCase()}',
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 1.4,
+                          color: colors.isDark
+                              ? colors.textMain
+                              : colors.primary,
+                        ),
                       ),
                     ),
                     Container(

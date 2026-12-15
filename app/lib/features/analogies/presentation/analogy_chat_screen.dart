@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../../core/widgets/kadir_motion.dart';
 import '../../games/domain/game.dart';
 import '../../games/presentation/game_picker.dart';
 import '../../games/presentation/rawg_credit.dart';
@@ -46,6 +47,7 @@ class _AnalogyChatScreenState extends State<AnalogyChatScreen> {
   final _lastReply = GlobalKey();
   final _actionsStart = GlobalKey();
   late int _messageCount;
+  late int _historyCount;
   TutorSession get session => widget.session;
   KadirPalette get p => widget.palette;
   late bool _finished;
@@ -55,6 +57,7 @@ class _AnalogyChatScreenState extends State<AnalogyChatScreen> {
     super.initState();
     _finished = session.finished;
     _messageCount = session.messages.length;
+    _historyCount = _messageCount;
     session.addListener(_changed);
     _scrollToEnd(jump: true);
   }
@@ -71,6 +74,7 @@ class _AnalogyChatScreenState extends State<AnalogyChatScreen> {
     if (!_finished && session.finished) widget.onComplete();
     final newMessage = _messageCount != session.messages.length;
     _messageCount = session.messages.length;
+    if (_messageCount == 0) _historyCount = 0;
     setState(() => _finished = session.finished);
     _scrollToEnd(fromReply: newMessage && !session.busy);
   }
@@ -85,7 +89,9 @@ class _AnalogyChatScreenState extends State<AnalogyChatScreen> {
       if (target == null) return;
       Scrollable.ensureVisible(
         target,
-        duration: jump ? Duration.zero : const Duration(milliseconds: 220),
+        duration: jump || MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 220),
         curve: Curves.easeOut,
       );
     });
@@ -165,7 +171,7 @@ class _AnalogyChatScreenState extends State<AnalogyChatScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final intro = session.stage == TutorStage.difficulty;
+    final intro = session.messages.isEmpty;
     final editing = MediaQuery.viewInsetsOf(context).bottom > 0;
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: p.isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
@@ -228,14 +234,18 @@ class _AnalogyChatScreenState extends State<AnalogyChatScreen> {
                 color: p.textMain,
                 onPressed: () => Navigator.pop(context),
               ),
-              if (!intro) ...[_mascot(36), const SizedBox(width: 8)],
+              if (!intro &&
+                  MediaQuery.textScalerOf(context).scale(16) <= 20) ...[
+                _mascot(36),
+                const SizedBox(width: 8),
+              ],
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
                       intro ? 'Analogías' : session.topic.title,
-                      maxLines: 1,
+                      maxLines: intro ? 1 : 2,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color: p.textMain,
@@ -432,17 +442,7 @@ class _AnalogyChatScreenState extends State<AnalogyChatScreen> {
                   ),
                 ),
                 SizedBox(height: compact ? 14 : 26),
-                for (final focus in KadirStudyFocus.values)
-                  _choice(
-                    focus.label,
-                    () => session.send(focus.label),
-                    compact: compact,
-                    icon: switch (focus) {
-                      KadirStudyFocus.desdeCero => Icons.spa_outlined,
-                      KadirStudyFocus.repasoRapido => Icons.history_rounded,
-                      KadirStudyFocus.modoExamen => Icons.school_outlined,
-                    },
-                  ),
+                ..._focusChoices(compact: compact),
                 SizedBox(height: compact ? 6 : 24),
               ],
             ),
@@ -461,10 +461,19 @@ class _AnalogyChatScreenState extends State<AnalogyChatScreen> {
       children: [
         _bubble('¿Qué parte de «${session.topic.title}» te gustaría entender?'),
         for (final (i, message) in session.messages.indexed)
-          _bubble(
-            message.text,
-            student: message.student,
-            key: i == session.messages.length - 1 ? _lastReply : null,
+          KadirReveal(
+            key: ValueKey(i),
+            animate: i >= _historyCount,
+            duration: const Duration(milliseconds: 245),
+            delay: message.student
+                ? Duration.zero
+                : const Duration(milliseconds: 65),
+            offset: Offset(message.student ? 14 : -14, 0),
+            child: _bubble(
+              message.text,
+              student: message.student,
+              key: i == session.messages.length - 1 ? _lastReply : null,
+            ),
           ),
         SizedBox(key: _actionsStart),
         if (session.rawgId != null ||
@@ -537,10 +546,24 @@ class _AnalogyChatScreenState extends State<AnalogyChatScreen> {
     ),
   );
 
+  List<Widget> _focusChoices({required bool compact}) => [
+    for (final focus in KadirStudyFocus.values)
+      _choice(
+        focus.label,
+        () => session.send(focus.label),
+        compact: compact,
+        icon: switch (focus) {
+          KadirStudyFocus.desdeCero => Icons.spa_outlined,
+          KadirStudyFocus.repasoRapido => Icons.history_rounded,
+          KadirStudyFocus.modoExamen => Icons.school_outlined,
+        },
+      ),
+  ];
+
   List<Widget> _actions() {
     switch (session.stage) {
       case TutorStage.difficulty:
-        return [];
+        return _focusChoices(compact: true);
       case TutorStage.familiar:
         final favorite = widget.initialUniverse.trim();
         final options = {...LocalTutor.references}..remove('Videojuegos');
@@ -877,6 +900,7 @@ class _AnalogyChatScreenState extends State<AnalogyChatScreen> {
       cursorColor: p.primary,
       decoration: InputDecoration(
         counterText: '',
+        hintMaxLines: 1,
         hintText: switch (session.stage) {
           TutorStage.difficulty => 'Me cuesta entender…',
           TutorStage.familiar => 'Conozco bien…',

@@ -2,6 +2,8 @@ import 'dart:ui';
 
 import 'package:flutter/material.dart';
 
+import '../../../../core/widgets/screen_transitions.dart';
+import 'section_header.dart';
 import 'home_screen.dart';
 import '../../data/learning_api.dart';
 import 'published_study.dart';
@@ -150,17 +152,6 @@ class _KadirPracticeScreenState extends State<KadirPracticeScreen> {
       case KadirMascotId.lumi:
         return 'Lumi';
     }
-  }
-
-  String get _initials {
-    final parts = widget.userAlias
-        .trim()
-        .split(RegExp(r'\s+'))
-        .where((p) => p.isNotEmpty)
-        .toList();
-    if (parts.isEmpty) return 'EK';
-    if (parts.length == 1) return parts.first[0].toUpperCase();
-    return '${parts[0][0]}${parts[1][0]}'.toUpperCase();
   }
 
   int get _completedInArea =>
@@ -320,20 +311,31 @@ class _KadirPracticeScreenState extends State<KadirPracticeScreen> {
                     child: Padding(
                       padding: EdgeInsets.symmetric(
                         horizontal: hPadding,
-                        vertical: 14,
+                        vertical: 16,
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           // 1. CABECERA SUPERIOR UNIFICADA
-                          _buildTopHeader(context, palette),
+                          KadirSectionHeader(
+                            palette: palette,
+                            userAlias: widget.userAlias,
+                            streakDays: widget.streakDays,
+                            onBack: widget.onBackToHome,
+                            onOpenProgress: widget.onOpenProgress,
+                            onOpenProfile: widget.onOpenProfile,
+                          ),
                           const SizedBox(height: 14),
 
                           // 2. CONTENIDO SEGÚN PASO ACTIVO
                           Expanded(
-                            child: AnimatedSwitcher(
-                              duration: const Duration(milliseconds: 220),
-                              child: _buildBodyForStep(palette, isWide),
+                            child: KadirScreenSwitcher(
+                              backwards: _step == _PracticeStep.hub,
+                              child: Align(
+                                key: ValueKey(_step),
+                                alignment: Alignment.topCenter,
+                                child: _buildBodyForStep(palette, isWide),
+                              ),
                             ),
                           ),
                         ],
@@ -384,96 +386,6 @@ class _KadirPracticeScreenState extends State<KadirPracticeScreen> {
     }
   }
 
-  /// CABECERA SUPERIOR (Volver al Inicio + Racha + Perfil)
-  Widget _buildTopHeader(BuildContext context, KadirPalette palette) {
-    final pillBg = palette.isDark
-        ? _pAlpha(palette.surface, 0.78)
-        : _pAlpha(Colors.white, 0.84);
-
-    return Wrap(
-      spacing: 10,
-      runSpacing: 8,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
-        _PracticePillButton(
-          onTap: widget.onBackToHome ?? () => Navigator.maybePop(context),
-          bgColor: pillBg,
-          borderColor: palette.glassBorder,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.arrow_back_rounded, size: 16, color: palette.textMain),
-              const SizedBox(width: 6),
-              Flexible(
-                child: Text(
-                  'Volver al Inicio',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w700,
-                    color: palette.textMain,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _PracticePillButton(
-              onTap: widget.onOpenProgress,
-              bgColor: pillBg,
-              borderColor: palette.glassBorder,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    Icons.local_fire_department_rounded,
-                    size: 16,
-                    color: palette.accent,
-                  ),
-                  const SizedBox(width: 5),
-                  Text(
-                    '${widget.streakDays} ${widget.streakDays == 1 ? 'día' : 'días'}',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      color: palette.textMain,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 8),
-            _PracticePillButton(
-              onTap: widget.onOpenProfile,
-              bgColor: pillBg,
-              borderColor: palette.glassBorder,
-              borderRadius: 999,
-              padding: EdgeInsets.zero,
-              child: SizedBox(
-                width: 40,
-                height: 40,
-                child: Center(
-                  child: Text(
-                    _initials,
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w800,
-                      color: palette.textMain,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-
   /// ==========================================================================
   /// VISTA 1: TEMARIO DE APRENDIZAJE
   /// ==========================================================================
@@ -482,22 +394,22 @@ class _KadirPracticeScreenState extends State<KadirPracticeScreen> {
         ? _pAlpha(palette.surface, 0.78)
         : _pAlpha(Colors.white, 0.84);
 
-    return Column(
+    return SingleChildScrollView(
       key: const ValueKey('practice-hub'),
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        // Sub-cabecera limpia del área (Sin "Práctica · Prisma")
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            Expanded(
-              child: Column(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
+            alignment: WrapAlignment.spaceBetween,
+            runSpacing: 10,
+            spacing: 10,
+            children: [
+              Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
                     _areaName,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: isWide ? 26 : 22,
                       fontWeight: FontWeight.w800,
@@ -508,8 +420,6 @@ class _KadirPracticeScreenState extends State<KadirPracticeScreen> {
                   const SizedBox(height: 2),
                   Text(
                     '$_completedInArea/${_topics.length} temas completados',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w500,
@@ -518,55 +428,45 @@ class _KadirPracticeScreenState extends State<KadirPracticeScreen> {
                   ),
                 ],
               ),
-            ),
-            const SizedBox(width: 10),
-            _PracticePillButton(
-              onTap: widget.onBackToModes ?? () => Navigator.maybePop(context),
-              bgColor: pillBg,
-              borderColor: palette.glassBorder,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    Icons.arrow_back_rounded,
-                    size: 15,
-                    color: palette.textMain,
-                  ),
-                  const SizedBox(width: 5),
-                  Text(
-                    'Áreas',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
+              _PracticePillButton(
+                onTap:
+                    widget.onBackToModes ?? () => Navigator.maybePop(context),
+                bgColor: pillBg,
+                borderColor: palette.glassBorder,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.arrow_back_rounded,
+                      size: 15,
                       color: palette.textMain,
                     ),
-                  ),
-                ],
+                    const SizedBox(width: 5),
+                    Text(
+                      'Áreas',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: palette.textMain,
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
-          ],
-        ),
-
-        const SizedBox(height: 14),
-        Expanded(
-          child: LayoutBuilder(
-            builder: (_, constraints) {
-              if (constraints.maxHeight < 410 ||
-                  widget.syncError != null ||
-                  MediaQuery.textScalerOf(context).scale(14) > 18) {
-                return SingleChildScrollView(
-                  child: _buildSyllabusCard(palette, shrinkWrap: true),
-                );
-              }
-              return _buildSyllabusCard(palette);
-            },
+            ],
           ),
-        ),
-      ],
+
+          const SizedBox(height: 14),
+          _buildSyllabusCard(palette),
+        ],
+      ),
     );
   }
 
-  Widget _buildSyllabusCard(KadirPalette palette, {bool shrinkWrap = false}) {
+  Widget _buildSyllabusCard(KadirPalette palette) {
+    final compact =
+        MediaQuery.sizeOf(context).width < 365 ||
+        MediaQuery.textScalerOf(context).scale(14) > 17;
     final topicList = Column(
       mainAxisSize: MainAxisSize.min,
       children: _topics.map((topic) {
@@ -581,8 +481,8 @@ class _KadirPracticeScreenState extends State<KadirPracticeScreen> {
               borderRadius: BorderRadius.circular(16),
               onTap: () => _selectTopic(topic),
               child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
+                padding: EdgeInsets.symmetric(
+                  horizontal: compact ? 10 : 14,
                   vertical: 12,
                 ),
                 decoration: BoxDecoration(
@@ -617,16 +517,19 @@ class _KadirPracticeScreenState extends State<KadirPracticeScreen> {
                                 size: 17,
                                 color: Colors.white,
                               )
-                            : Text(
-                                topic.unitNumber,
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w800,
-                                  color: selected
-                                      ? (palette.isDark
-                                            ? palette.bgMain
-                                            : Colors.white)
-                                      : palette.primary,
+                            : FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  topic.unitNumber,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w800,
+                                    color: selected
+                                        ? (palette.isDark
+                                              ? palette.bgMain
+                                              : Colors.white)
+                                        : palette.primary,
+                                  ),
                                 ),
                               ),
                       ),
@@ -638,8 +541,6 @@ class _KadirPracticeScreenState extends State<KadirPracticeScreen> {
                         children: [
                           Text(
                             topic.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               fontSize: 13.5,
                               fontWeight: FontWeight.w800,
@@ -652,13 +553,19 @@ class _KadirPracticeScreenState extends State<KadirPracticeScreen> {
                                     progress['ejercicios_totales_tema'] > 0
                                 ? "${progress['ejercicios_completados']} de ${progress['ejercicios_totales_tema']} ejercicios · ${topic.shortGoal}"
                                 : topic.shortGoal,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               fontSize: 11.5,
                               color: palette.textMuted,
                             ),
                           ),
+                          if (compact && topic.durationLabel.isNotEmpty)
+                            Text(
+                              topic.durationLabel,
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: palette.primary,
+                              ),
+                            ),
                         ],
                       ),
                     ),
@@ -671,7 +578,7 @@ class _KadirPracticeScreenState extends State<KadirPracticeScreen> {
                         color: palette.primary,
                         semanticLabel: 'Plan de analogías disponible',
                       )
-                    else
+                    else if (!compact)
                       Text(
                         topic.durationLabel,
                         style: TextStyle(
@@ -705,8 +612,6 @@ class _KadirPracticeScreenState extends State<KadirPracticeScreen> {
         Text(
           _selectedTopic.title,
           textAlign: TextAlign.center,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
           style: TextStyle(
             fontWeight: FontWeight.w700,
             color: palette.textMain,
@@ -715,8 +620,6 @@ class _KadirPracticeScreenState extends State<KadirPracticeScreen> {
         const SizedBox(height: 4),
         Text(
           _selectedTopic.formulaOrRule,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
           textAlign: TextAlign.center,
           style: TextStyle(fontSize: 12, color: palette.textMuted),
         ),
@@ -778,7 +681,7 @@ class _KadirPracticeScreenState extends State<KadirPracticeScreen> {
       padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: shrinkWrap ? MainAxisSize.min : MainAxisSize.max,
+        mainAxisSize: MainAxisSize.min,
         children: [
           Row(
             children: [
@@ -787,8 +690,6 @@ class _KadirPracticeScreenState extends State<KadirPracticeScreen> {
               Expanded(
                 child: Text(
                   'Temario de aprendizaje',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: 14.5,
                     fontWeight: FontWeight.w800,
@@ -804,15 +705,7 @@ class _KadirPracticeScreenState extends State<KadirPracticeScreen> {
             ],
           ),
           const SizedBox(height: 12),
-          if (shrinkWrap)
-            topicList
-          else
-            Expanded(
-              child: SingleChildScrollView(
-                physics: const BouncingScrollPhysics(),
-                child: topicList,
-              ),
-            ),
+          topicList,
           const SizedBox(height: 6),
           footerBar,
         ],
@@ -832,7 +725,10 @@ class _KadirPracticeScreenState extends State<KadirPracticeScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           // Barra superior de estudio directo
-          Row(
+          Wrap(
+            spacing: 12,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               _PracticePillButton(
                 onTap: () => setState(() => _step = _PracticeStep.hub),
@@ -860,17 +756,12 @@ class _KadirPracticeScreenState extends State<KadirPracticeScreen> {
                   ],
                 ),
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  topic.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: isWide ? 22 : 18,
-                    fontWeight: FontWeight.w800,
-                    color: palette.textMain,
-                  ),
+              Text(
+                topic.title,
+                style: TextStyle(
+                  fontSize: isWide ? 22 : 18,
+                  fontWeight: FontWeight.w800,
+                  color: palette.textMain,
                 ),
               ),
             ],
@@ -1182,8 +1073,6 @@ class _PracticePillButton extends StatelessWidget {
   final VoidCallback? onTap;
   final Color bgColor;
   final Color borderColor;
-  final double borderRadius;
-  final EdgeInsetsGeometry padding;
   final Widget child;
 
   const _PracticePillButton({
@@ -1191,8 +1080,6 @@ class _PracticePillButton extends StatelessWidget {
     required this.bgColor,
     required this.borderColor,
     required this.child,
-    this.borderRadius = 16,
-    this.padding = const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
   });
 
   @override
@@ -1201,12 +1088,12 @@ class _PracticePillButton extends StatelessWidget {
       color: Colors.transparent,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(borderRadius),
+        borderRadius: BorderRadius.circular(16),
         child: Container(
-          padding: padding,
+          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
           decoration: BoxDecoration(
             color: bgColor,
-            borderRadius: BorderRadius.circular(borderRadius),
+            borderRadius: BorderRadius.circular(16),
             border: Border.all(color: borderColor, width: 1.2),
           ),
           child: child,

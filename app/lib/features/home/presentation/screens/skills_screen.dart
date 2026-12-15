@@ -1,5 +1,9 @@
-import 'dart:ui';
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
+
+import '../../../../core/widgets/kadir_motion.dart';
+import 'section_header.dart';
 import 'home_screen.dart'; // Reutiliza KadirPaletteMode y KadirPalette
 
 /// ============================================================================
@@ -48,8 +52,7 @@ class KadirSkillNode {
       id: 's1',
       title: 'Observación Empírica',
       category: 'Capacidad · Nivel 1',
-      description:
-          'Aísla variables clave sin sesgos previos y registra patrones con claridad.',
+      description: 'Aísla variables clave sin sesgos previos y registra patrones con claridad.',
       relations: ['s2', 's3'],
       level: 1,
       explored: true,
@@ -60,8 +63,7 @@ class KadirSkillNode {
       id: 's2',
       title: 'Modelado de Sistemas',
       category: 'Estrategia · Nivel 2',
-      description:
-          'Transforma ideas complejas en esquemas visuales y relaciones causales simples.',
+      description: 'Transforma ideas complejas en esquemas visuales y relaciones causales simples.',
       relations: ['s1', 's4'],
       level: 2,
       explored: false,
@@ -72,8 +74,7 @@ class KadirSkillNode {
       id: 's3',
       title: 'Inferencia Causal',
       category: 'Modo · Nivel 3',
-      description:
-          'Distingue entre coincidencia y causa real mediante pruebas controladas.',
+      description: 'Distingue entre coincidencia y causa real mediante pruebas controladas.',
       relations: ['s1', 's4'],
       level: 3,
       explored: false,
@@ -84,8 +85,7 @@ class KadirSkillNode {
       id: 's4',
       title: 'Síntesis Sistémica',
       category: 'Ritmo · Nivel 4',
-      description:
-          'Conecta múltiples disciplinas para resolver problemas a tu propio ritmo.',
+      description: 'Conecta múltiples disciplinas para resolver problemas a tu propio ritmo.',
       relations: ['s2', 's3'],
       level: 4,
       explored: false,
@@ -146,20 +146,9 @@ class _KadirSkillsScreenState extends State<KadirSkillsScreen> {
   }
 
   KadirSkillNode get _selectedSkill => _skills.firstWhere(
-        (s) => s.id == _selectedId,
-        orElse: () => _skills.first,
-      );
-
-  String get _initials {
-    final parts = widget.userAlias
-        .trim()
-        .split(RegExp(r'\s+'))
-        .where((p) => p.isNotEmpty)
-        .toList();
-    if (parts.isEmpty) return 'EK';
-    if (parts.length == 1) return parts.first[0].toUpperCase();
-    return '${parts[0][0]}${parts[1][0]}'.toUpperCase();
-  }
+    (s) => s.id == _selectedId,
+    orElse: () => _skills.first,
+  );
 
   void _markSelectedExplored() {
     final idx = _skills.indexWhere((s) => s.id == _selectedId);
@@ -202,7 +191,15 @@ class _KadirSkillsScreenState extends State<KadirSkillsScreen> {
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           // 1. CABECERA SUPERIOR UNIFICADA
-                          _buildHeader(context, palette),
+                          KadirSectionHeader(
+                            palette: palette,
+                            userAlias: widget.userAlias,
+                            streakDays: widget.streakDays,
+                            onBack: widget.onBackToHome,
+                            onOpenProgress: widget.onOpenProgress,
+                            onOpenProfile: widget.onOpenProfile,
+                            backToHome: false,
+                          ),
 
                           SizedBox(height: isCompactHeight ? 14 : 22),
 
@@ -224,20 +221,32 @@ class _KadirSkillsScreenState extends State<KadirSkillsScreen> {
                             child: LayoutBuilder(
                               builder: (context, bodyConstraints) {
                                 final graphHeight = isWide
-                                    ? bodyConstraints.maxHeight
-                                        .clamp(300.0, 380.0)
-                                    : (bodyConstraints.maxHeight * 0.44)
-                                        .clamp(210.0, 270.0);
+                                    ? bodyConstraints.maxHeight.clamp(
+                                        300.0,
+                                        380.0,
+                                      )
+                                    : (bodyConstraints.maxHeight * 0.44).clamp(
+                                        210.0,
+                                        270.0,
+                                      );
 
                                 final graphCard = SizedBox(
                                   height: graphHeight,
-                                  child: _buildSkillGraphCard(palette, selected),
+                                  child: _buildSkillGraphCard(
+                                    palette,
+                                    selected,
+                                  ),
                                 );
 
-                                final detailCard = _buildSkillDetailCard(
-                                  palette,
-                                  selected,
-                                  minHeight: isWide ? graphHeight : null,
+                                final detailCard = KadirReveal(
+                                  key: ValueKey(selected.id),
+                                  offset: const Offset(0, 10),
+                                  duration: const Duration(milliseconds: 265),
+                                  child: _buildSkillDetailCard(
+                                    palette,
+                                    selected,
+                                    minHeight: isWide ? graphHeight : null,
+                                  ),
                                 );
 
                                 return SingleChildScrollView(
@@ -292,92 +301,6 @@ class _KadirSkillsScreenState extends State<KadirSkillsScreen> {
     );
   }
 
-  Widget _buildHeader(BuildContext context, KadirPalette palette) {
-    final pillBg = palette.isDark
-        ? _sAlpha(palette.surface, 0.78)
-        : _sAlpha(Colors.white, 0.84);
-
-    return Row(
-      children: [
-        Flexible(
-          child: _SkillsGlassPill(
-            onTap: widget.onBackToHome ?? () => Navigator.maybePop(context),
-            bgColor: pillBg,
-            borderColor: palette.glassBorder,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.arrow_back_rounded, size: 16, color: palette.textMain),
-                const SizedBox(width: 6),
-                Flexible(
-                  child: Text(
-                    'Volver al Inicio',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w700,
-                      color: palette.textMain,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(width: 10),
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _SkillsGlassPill(
-              onTap: widget.onOpenProgress,
-              bgColor: pillBg,
-              borderColor: palette.glassBorder,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.local_fire_department_rounded,
-                      size: 16, color: palette.accent),
-                  const SizedBox(width: 5),
-                  Text(
-                    '${widget.streakDays} días',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      color: palette.textMain,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 8),
-            _SkillsGlassPill(
-              onTap: widget.onOpenProfile,
-              bgColor: pillBg,
-              borderColor: palette.glassBorder,
-              borderRadius: 999,
-              padding: EdgeInsets.zero,
-              child: SizedBox(
-                width: 40,
-                height: 40,
-                child: Center(
-                  child: Text(
-                    _initials,
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w800,
-                      color: palette.textMain,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-
   /// LIENZO DEL GRAFO DE NODOS (Sin recortes en pantallas angostas)
   Widget _buildSkillGraphCard(KadirPalette palette, KadirSkillNode selected) {
     return _SkillsGlassCard(
@@ -385,26 +308,37 @@ class _KadirSkillsScreenState extends State<KadirSkillsScreen> {
       padding: EdgeInsets.zero,
       child: LayoutBuilder(
         builder: (context, box) {
-          // Zona segura interna para que las etiquetas nunca toquen los bordes
-          const padX = 56.0;
-          const padY = 34.0;
-          final usableW = (box.maxWidth - padX * 2).clamp(40.0, double.infinity);
-          final usableH = (box.maxHeight - padY * 2).clamp(40.0, double.infinity);
-
+          // Reserva una columna para cada lado del mapa y un canal central.
+          final nodeWidth = ((box.maxWidth - 36) / 2).clamp(0.0, 160.0);
+          final stacked =
+              MediaQuery.textScalerOf(context).scale(12) * 9 > nodeWidth - 12;
           Offset nodeCenter(KadirSkillNode n) {
-            return Offset(padX + n.x * usableW, padY + n.y * usableH);
+            final x = (n.x * box.maxWidth).clamp(
+              10 + nodeWidth / 2,
+              box.maxWidth - 10 - nodeWidth / 2,
+            );
+            return Offset(x, n.y * box.maxHeight);
           }
 
+          final reduced = MediaQuery.disableAnimationsOf(context);
           return Stack(
             children: [
               // Conexiones entre nodos
               Positioned.fill(
-                child: CustomPaint(
-                  painter: _SkillEdgesPainter(
-                    skills: _skills,
-                    selectedId: selected.id,
-                    palette: palette,
-                    centerResolver: nodeCenter,
+                child: RepaintBoundary(
+                  child: TweenAnimationBuilder<double>(
+                    key: ValueKey(selected.id),
+                    tween: Tween(begin: reduced ? 1.0 : 0.0, end: 1.0),
+                    duration: const Duration(milliseconds: 680),
+                    builder: (context, pulse, _) => CustomPaint(
+                      painter: _SkillEdgesPainter(
+                        skills: _skills,
+                        selectedId: selected.id,
+                        palette: palette,
+                        centerResolver: nodeCenter,
+                        pulse: reduced ? 1 : pulse,
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -418,30 +352,34 @@ class _KadirSkillsScreenState extends State<KadirSkillsScreen> {
                 final bgColor = isSelected
                     ? palette.primary
                     : (node.explored
-                        ? palette.secondary
-                        : (palette.isDark
-                            ? _sAlpha(palette.surface, 0.92)
-                            : _sAlpha(Colors.white, 0.92)));
+                          ? palette.secondary
+                          : (palette.isDark
+                                ? _sAlpha(palette.surface, 0.92)
+                                : _sAlpha(Colors.white, 0.92)));
                 final fgColor = (isSelected || node.explored)
-                    ? Colors.white
+                    ? palette.onPrimary
                     : palette.textMain;
 
                 return Positioned(
-                  left: center.dx,
+                  left: center.dx - nodeWidth / 2,
+                  width: nodeWidth,
                   top: center.dy,
                   child: FractionalTranslation(
-                    translation: const Offset(-0.5, -0.5),
+                    translation: const Offset(0, -0.5),
                     child: AnimatedScale(
-                      duration: const Duration(milliseconds: 180),
-                      scale: isSelected ? 1.07 : 1.0,
+                      duration: reduced
+                          ? Duration.zero
+                          : const Duration(milliseconds: 180),
+                      scale: isSelected ? 1.03 : 1.0,
                       child: Material(
                         color: Colors.transparent,
                         child: InkWell(
                           onTap: () => setState(() => _selectedId = node.id),
                           borderRadius: BorderRadius.circular(12),
                           child: Container(
+                            constraints: const BoxConstraints(minHeight: 46),
                             padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
+                              horizontal: 6,
                               vertical: 8,
                             ),
                             decoration: BoxDecoration(
@@ -456,9 +394,7 @@ class _KadirSkillsScreenState extends State<KadirSkillsScreen> {
                               boxShadow: [
                                 BoxShadow(
                                   color: _sAlpha(
-                                    isSelected
-                                        ? palette.primary
-                                        : Colors.black,
+                                    isSelected ? palette.primary : Colors.black,
                                     isSelected ? 0.28 : 0.10,
                                   ),
                                   blurRadius: isSelected ? 14 : 8,
@@ -466,24 +402,43 @@ class _KadirSkillsScreenState extends State<KadirSkillsScreen> {
                                 ),
                               ],
                             ),
-                            child: Row(
+                            child: Flex(
+                              direction: stacked
+                                  ? Axis.vertical
+                                  : Axis.horizontal,
+                              mainAxisAlignment: MainAxisAlignment.center,
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Text(
-                                  node.explored ? '✓' : 'N${node.level}',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w800,
+                                if (node.explored)
+                                  Icon(
+                                    Icons.check_rounded,
                                     color: fgColor,
+                                    size: 16,
+                                  )
+                                else
+                                  Text(
+                                    'N${node.level}',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w800,
+                                      color: fgColor,
+                                    ),
                                   ),
+                                SizedBox(
+                                  width: stacked ? 0 : 6,
+                                  height: stacked ? 2 : 0,
                                 ),
-                                const SizedBox(width: 6),
-                                Text(
-                                  shortWord,
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w800,
-                                    color: fgColor,
+                                Flexible(
+                                  child: FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: Text(
+                                      shortWord,
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w800,
+                                        color: fgColor,
+                                      ),
+                                    ),
                                   ),
                                 ),
                               ],
@@ -525,24 +480,24 @@ class _KadirSkillsScreenState extends State<KadirSkillsScreen> {
             Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  spacing: 8,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    Expanded(
-                      child: Text(
-                        selected.category.toUpperCase(),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 0.9,
-                          color: palette.primary,
-                        ),
+                    Text(
+                      selected.category.toUpperCase(),
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.9,
+                        color: palette.primary,
                       ),
                     ),
-                    const SizedBox(width: 8),
+
                     Text(
-                      selected.explored ? '✓ Completado' : 'En curso',
+                      selected.explored ? 'Completado' : 'En curso',
                       style: TextStyle(
                         fontSize: 11.5,
                         fontWeight: FontWeight.w800,
@@ -581,9 +536,7 @@ class _KadirSkillsScreenState extends State<KadirSkillsScreen> {
             Container(
               padding: const EdgeInsets.only(top: 14),
               decoration: BoxDecoration(
-                border: Border(
-                  top: BorderSide(color: palette.glassBorder),
-                ),
+                border: Border(top: BorderSide(color: palette.glassBorder)),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -606,7 +559,7 @@ class _KadirSkillsScreenState extends State<KadirSkillsScreen> {
                         child: Center(
                           child: Text(
                             selected.explored
-                                ? 'Nodo dominado ✓'
+                                ? 'Nodo dominado'
                                 : 'Marcar explorado',
                             style: TextStyle(
                               fontSize: 12.5,
@@ -638,18 +591,18 @@ class _KadirSkillsScreenState extends State<KadirSkillsScreen> {
                       child: InkWell(
                         onTap: () => widget.onOpenPractice?.call(selected),
                         borderRadius: BorderRadius.circular(12),
-                        child: const Padding(
-                          padding: EdgeInsets.symmetric(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
                             horizontal: 16,
                             vertical: 13,
                           ),
                           child: Center(
                             child: Text(
-                              'Ir a Práctica →',
+                              'Ir a práctica',
                               style: TextStyle(
                                 fontSize: 13,
                                 fontWeight: FontWeight.w800,
-                                color: Colors.white,
+                                color: palette.onPrimary,
                               ),
                             ),
                           ),
@@ -676,12 +629,14 @@ class _SkillEdgesPainter extends CustomPainter {
   final String selectedId;
   final KadirPalette palette;
   final Offset Function(KadirSkillNode) centerResolver;
+  final double pulse;
 
   const _SkillEdgesPainter({
     required this.skills,
     required this.selectedId,
     required this.palette,
     required this.centerResolver,
+    required this.pulse,
   });
 
   @override
@@ -713,6 +668,32 @@ class _SkillEdgesPainter extends CustomPainter {
               ..strokeWidth = 2.4
               ..strokeCap = StrokeCap.round,
           );
+          if (pulse > 0 && pulse < 1) {
+            final origin = source.id == selectedId ? p1 : p2;
+            final end = source.id == selectedId ? p2 : p1;
+            final head = Offset.lerp(origin, end, pulse)!;
+            final tail = Offset.lerp(
+              origin,
+              end,
+              (pulse - .2).clamp(0.0, 1.0),
+            )!;
+            canvas.drawLine(
+              tail,
+              head,
+              Paint()
+                ..strokeWidth = 2.8
+                ..shader = ui.Gradient.linear(tail, head, [
+                  _sAlpha(palette.accent, 0),
+                  palette.accent,
+                ]),
+            );
+            canvas.drawCircle(
+              head,
+              8,
+              Paint()..color = _sAlpha(palette.accent, .2),
+            );
+            canvas.drawCircle(head, 3.5, Paint()..color = palette.accent);
+          }
         } else {
           _drawDashedLine(
             canvas,
@@ -744,7 +725,8 @@ class _SkillEdgesPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _SkillEdgesPainter oldDelegate) {
-    return oldDelegate.selectedId != selectedId ||
+    return oldDelegate.pulse != pulse ||
+        oldDelegate.selectedId != selectedId ||
         oldDelegate.palette.name != palette.name ||
         oldDelegate.skills != skills;
   }
@@ -770,7 +752,7 @@ class _SkillsGlassCard extends StatelessWidget {
     return ClipRRect(
       borderRadius: BorderRadius.circular(24),
       child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+        filter: ui.ImageFilter.blur(sigmaX: 18, sigmaY: 18),
         child: Container(
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(24),
@@ -815,44 +797,6 @@ class _SkillsGlassCard extends StatelessWidget {
               Padding(padding: padding, child: child),
             ],
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _SkillsGlassPill extends StatelessWidget {
-  final VoidCallback? onTap;
-  final Color bgColor;
-  final Color borderColor;
-  final double borderRadius;
-  final EdgeInsetsGeometry padding;
-  final Widget child;
-
-  const _SkillsGlassPill({
-    required this.onTap,
-    required this.bgColor,
-    required this.borderColor,
-    required this.child,
-    this.borderRadius = 16,
-    this.padding = const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(borderRadius),
-        child: Container(
-          padding: padding,
-          decoration: BoxDecoration(
-            color: bgColor,
-            borderRadius: BorderRadius.circular(borderRadius),
-            border: Border.all(color: borderColor, width: 1.2),
-          ),
-          child: child,
         ),
       ),
     );

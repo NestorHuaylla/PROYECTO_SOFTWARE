@@ -1,6 +1,10 @@
 import 'dart:ui';
+
 import 'package:flutter/material.dart';
+
+import '../../../../core/widgets/kadir_motion.dart';
 import '../../../games/presentation/rawg_credit.dart';
+import 'section_header.dart';
 import 'home_screen.dart';
 import 'modes_screen.dart';
 
@@ -79,7 +83,7 @@ class KadirProgressScreen extends StatefulWidget {
   final List<String> initialReflections;
   final List<KadirSavedAccordion> savedAccordions;
 
-    final ValueChanged<String>? onSaveReflection;
+  final ValueChanged<String>? onSaveReflection;
   final VoidCallback? onOpenSkills;
   final VoidCallback? onBackToHome;
   final VoidCallback? onOpenProfile;
@@ -122,17 +126,6 @@ class _KadirProgressScreenState extends State<KadirProgressScreen> {
     super.dispose();
   }
 
-  String get _initials {
-    final parts = widget.userAlias
-        .trim()
-        .split(RegExp(r'\s+'))
-        .where((p) => p.isNotEmpty)
-        .toList();
-    if (parts.isEmpty) return 'EK';
-    if (parts.length == 1) return parts.first[0].toUpperCase();
-    return '${parts[0][0]}${parts[1][0]}'.toUpperCase();
-  }
-
   void _handleSaveNote() {
     final text = _noteCtrl.text.trim();
     if (text.isEmpty) return;
@@ -159,85 +152,78 @@ class _KadirProgressScreenState extends State<KadirProgressScreen> {
               builder: (context, constraints) {
                 final isWide = constraints.maxWidth >= 820;
                 final hPadding = isWide ? 32.0 : 16.0;
+                final leftCard = _buildAreaMasteryCard(palette);
+                final rightCard = KadirReveal(
+                  key: ValueKey(_activeTab),
+                  duration: const Duration(milliseconds: 260),
+                  offset: const Offset(0, 10),
+                  child: _activeTab == 0
+                      ? _buildReflectionCard(palette)
+                      : _buildAccordionsCard(palette),
+                );
 
-                return Center(
+                return Align(
+                  alignment: Alignment.topCenter,
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 960),
                     child: Padding(
                       padding: EdgeInsets.symmetric(
                         horizontal: hPadding,
-                        vertical: 14,
+                        vertical: 16,
                       ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          // 1. CABECERA SUPERIOR UNIFICADA
-                          _buildHeader(context, palette),
-                          const SizedBox(height: 18),
-
-                          // 2. TÍTULO + SELECTOR BITÁCORA / ACORDEONES (Wrap seguro)
-                          Wrap(
-                            spacing: 12,
-                            runSpacing: 10,
-                            alignment: WrapAlignment.spaceBetween,
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            children: [
-                              Text(
-                                'Progreso & Bitácora',
-                                style: TextStyle(
-                                  fontSize: isWide ? 26 : 22,
-                                  fontWeight: FontWeight.w800,
-                                  letterSpacing: -0.35,
-                                  color: palette.textMain,
-                                ),
-                              ),
-                              _buildSegmentedTabs(palette),
-                            ],
-                          ),
-
-                          const SizedBox(height: 16),
-
-                          // 3. CONTENIDO PRINCIPAL (2 columnas en tablet/PC, apilado seguro en móvil)
-                          Expanded(
-                            child: LayoutBuilder(
-                              builder: (context, bodyConstraints) {
-                                final leftCard = _buildAreaMasteryCard(palette);
-                                final rightCard = _activeTab == 0
-                                    ? _buildReflectionCard(palette)
-                                    : _buildAccordionsCard(palette);
-
-                                return SingleChildScrollView(
-                                  physics: const BouncingScrollPhysics(),
-                                  child: ConstrainedBox(
-                                    constraints: BoxConstraints(
-                                      minHeight: bodyConstraints.maxHeight,
-                                    ),
-                                    child: isWide
-                                        ? Row(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            children: [
-                                              Expanded(flex: 5, child: leftCard),
-                                              const SizedBox(width: 20),
-                                              Expanded(flex: 7, child: rightCard),
-                                            ],
-                                          )
-                                        : Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.stretch,
-                                            children: [
-                                              leftCard,
-                                              const SizedBox(height: 14),
-                                              rightCard,
-                                              const SizedBox(height: 10),
-                                            ],
-                                          ),
-                                  ),
-                                );
-                              },
+                      child: SingleChildScrollView(
+                        keyboardDismissBehavior:
+                            ScrollViewKeyboardDismissBehavior.onDrag,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            KadirSectionHeader(
+                              palette: palette,
+                              userAlias: widget.userAlias,
+                              streakDays: widget.streakDays,
+                              onBack: widget.onBackToHome,
+                              onOpenProfile: widget.onOpenProfile,
                             ),
-                          ),
-                        ],
+                            const SizedBox(height: 18),
+
+                            // 2. TÍTULO + SELECTOR BITÁCORA / ACORDEONES (Wrap seguro)
+                            Wrap(
+                              spacing: 12,
+                              runSpacing: 10,
+                              alignment: WrapAlignment.spaceBetween,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Text(
+                                  'Progreso y bitácora',
+                                  style: TextStyle(
+                                    fontSize: isWide ? 26 : 22,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: -0.35,
+                                    color: palette.textMain,
+                                  ),
+                                ),
+                                _buildSegmentedTabs(palette),
+                              ],
+                            ),
+
+                            const SizedBox(height: 16),
+
+                            if (isWide)
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Expanded(flex: 5, child: leftCard),
+                                  const SizedBox(width: 20),
+                                  Expanded(flex: 7, child: rightCard),
+                                ],
+                              )
+                            else ...[
+                              leftCard,
+                              const SizedBox(height: 14),
+                              rightCard,
+                            ],
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -247,92 +233,6 @@ class _KadirProgressScreenState extends State<KadirProgressScreen> {
           ),
         ],
       ),
-    );
-  }
-
-  Widget _buildHeader(BuildContext context, KadirPalette palette) {
-    final pillBg = palette.isDark
-        ? _prAlpha(palette.surface, 0.78)
-        : _prAlpha(Colors.white, 0.84);
-
-    return Wrap(
-      spacing: 10,
-      runSpacing: 8,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
-        _ProgressPill(
-          onTap: widget.onBackToHome ?? () => Navigator.maybePop(context),
-          bgColor: pillBg,
-          borderColor: palette.glassBorder,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.arrow_back_rounded, size: 16, color: palette.textMain),
-              const SizedBox(width: 6),
-              Flexible(
-                child: Text(
-                  'Volver al Inicio',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w700,
-                    color: palette.textMain,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _ProgressPill(
-              onTap: null,
-              bgColor: pillBg,
-              borderColor: palette.glassBorder,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.local_fire_department_rounded,
-                      size: 16, color: palette.accent),
-                  const SizedBox(width: 5),
-                  Text(
-                    '${widget.streakDays} ${widget.streakDays == 1 ? 'día' : 'días'}',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      color: palette.textMain,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 8),
-            _ProgressPill(
-              onTap: widget.onOpenProfile,
-              bgColor: pillBg,
-              borderColor: palette.glassBorder,
-              borderRadius: 999,
-              padding: EdgeInsets.zero,
-              child: SizedBox(
-                width: 40,
-                height: 40,
-                child: Center(
-                  child: Text(
-                    _initials,
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w800,
-                      color: palette.textMain,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ],
     );
   }
 
@@ -395,7 +295,7 @@ class _KadirProgressScreenState extends State<KadirProgressScreen> {
               Icon(
                 icon,
                 size: 14,
-                color: active ? Colors.white : palette.textMain,
+                color: active ? palette.onPrimary : palette.textMain,
               ),
               const SizedBox(width: 5),
             ],
@@ -405,7 +305,7 @@ class _KadirProgressScreenState extends State<KadirProgressScreen> {
                 style: TextStyle(
                   fontSize: 11.5,
                   fontWeight: FontWeight.w800,
-                  color: active ? Colors.white : palette.textMain,
+                  color: active ? palette.onPrimary : palette.textMain,
                 ),
               ),
             ),
@@ -436,6 +336,7 @@ class _KadirProgressScreenState extends State<KadirProgressScreen> {
                   ),
                 ),
               ),
+              const SizedBox(width: 10),
               Text(
                 'Nivel ${widget.userLevel.toString().padLeft(2, '0')}',
                 style: TextStyle(
@@ -462,8 +363,6 @@ class _KadirProgressScreenState extends State<KadirProgressScreen> {
                       Expanded(
                         child: Text(
                           area.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             fontSize: 12.5,
                             fontWeight: FontWeight.w700,
@@ -483,24 +382,13 @@ class _KadirProgressScreenState extends State<KadirProgressScreen> {
                     ],
                   ),
                   const SizedBox(height: 6),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(999),
-                    child: Container(
-                      height: 8,
-                      color: palette.isDark
-                          ? _prAlpha(const Color(0xFF94C5FF), 0.14)
-                          : _prAlpha(colors.first, 0.14),
-                      alignment: Alignment.centerLeft,
-                      child: FractionallySizedBox(
-                        widthFactor: pct / 100.0,
-                        child: Container(
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(999),
-                            gradient: LinearGradient(colors: colors),
-                          ),
-                        ),
-                      ),
-                    ),
+                  KadirProgressBar(
+                    value: pct / 100,
+                    height: 8,
+                    colors: colors,
+                    track: palette.isDark
+                        ? _prAlpha(const Color(0xFF94C5FF), 0.14)
+                        : _prAlpha(colors.first, 0.14),
                   ),
                 ],
               ),
@@ -508,7 +396,7 @@ class _KadirProgressScreenState extends State<KadirProgressScreen> {
           }),
 
           const SizedBox(height: 4),
-                    Container(
+          Container(
             padding: const EdgeInsets.only(top: 12),
             decoration: BoxDecoration(
               border: Border(top: BorderSide(color: palette.glassBorder)),
@@ -518,8 +406,6 @@ class _KadirProgressScreenState extends State<KadirProgressScreen> {
                 Expanded(
                   child: Text(
                     'Racha activa · ${widget.streakDays} ${widget.streakDays == 1 ? 'día' : 'días'}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: 11.5,
                       fontWeight: FontWeight.w600,
@@ -562,17 +448,11 @@ class _KadirProgressScreenState extends State<KadirProgressScreen> {
                   ),
                   child: Row(
                     children: [
-                      Icon(
-                        Icons.hub_rounded,
-                        size: 18,
-                        color: palette.primary,
-                      ),
+                      Icon(Icons.hub_rounded, size: 18, color: palette.primary),
                       const SizedBox(width: 10),
                       Expanded(
                         child: Text(
                           'Explorar Mapa de Habilidades',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w800,
@@ -595,7 +475,6 @@ class _KadirProgressScreenState extends State<KadirProgressScreen> {
       ),
     );
   }
-  
 
   /// TARJETA DERECHA (TAB 0): BITÁCORA DE NOTAS RÁPIDAS
   Widget _buildReflectionCard(KadirPalette palette) {
@@ -622,7 +501,7 @@ class _KadirProgressScreenState extends State<KadirProgressScreen> {
           TextField(
             controller: _noteCtrl,
             maxLines: 3,
-            minLines: 3,
+            minLines: MediaQuery.viewInsetsOf(context).bottom > 0 ? 1 : 3,
             style: TextStyle(
               fontSize: 13,
               height: 1.45,
@@ -652,8 +531,8 @@ class _KadirProgressScreenState extends State<KadirProgressScreen> {
             ),
           ),
           const SizedBox(height: 12),
-          SizedBox(
-            height: 46,
+          ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 48),
             child: DecoratedBox(
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(13),
@@ -673,13 +552,14 @@ class _KadirProgressScreenState extends State<KadirProgressScreen> {
                 child: InkWell(
                   onTap: _handleSaveNote,
                   borderRadius: BorderRadius.circular(13),
-                  child: const Center(
+                  child: Center(
                     child: Text(
                       'Guardar en mi bitácora',
+                      textAlign: TextAlign.center,
                       style: TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w800,
-                        color: Colors.white,
+                        color: palette.onPrimary,
                       ),
                     ),
                   ),
@@ -690,7 +570,9 @@ class _KadirProgressScreenState extends State<KadirProgressScreen> {
 
           if (_reflections.isNotEmpty) ...[
             const SizedBox(height: 14),
-            ..._reflections.take(3).map(
+            ..._reflections
+                .take(3)
+                .map(
                   (note) => Container(
                     margin: const EdgeInsets.only(bottom: 8),
                     padding: const EdgeInsets.symmetric(
@@ -807,7 +689,8 @@ class _KadirProgressScreenState extends State<KadirProgressScreen> {
                                   color: palette.primary,
                                 ),
                               ),
-                              if (acc.rawgId != null) RawgCredit(palette.primary),
+                              if (acc.rawgId != null)
+                                RawgCredit(palette.primary),
                             ],
                           ),
                           const SizedBox(height: 6),
@@ -965,44 +848,6 @@ class _ProgressGlassCard extends StatelessWidget {
               Padding(padding: padding, child: child),
             ],
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _ProgressPill extends StatelessWidget {
-  final VoidCallback? onTap;
-  final Color bgColor;
-  final Color borderColor;
-  final double borderRadius;
-  final EdgeInsetsGeometry padding;
-  final Widget child;
-
-  const _ProgressPill({
-    required this.onTap,
-    required this.bgColor,
-    required this.borderColor,
-    required this.child,
-    this.borderRadius = 16,
-    this.padding = const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(borderRadius),
-        child: Container(
-          padding: padding,
-          decoration: BoxDecoration(
-            color: bgColor,
-            borderRadius: BorderRadius.circular(borderRadius),
-            border: Border.all(color: borderColor, width: 1.2),
-          ),
-          child: child,
         ),
       ),
     );

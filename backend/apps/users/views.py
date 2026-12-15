@@ -1,3 +1,4 @@
+import hashlib
 import json
 import random
 import unicodedata
@@ -8,6 +9,7 @@ import urllib.request
 from django.conf import settings
 from django.contrib.auth.hashers import check_password, make_password
 from django.contrib.sessions.backends.db import SessionStore
+from django.contrib.sessions.models import Session
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 from rest_framework import status
@@ -20,7 +22,7 @@ from rest_framework_simplejwt.tokens import RefreshToken
 
 from apps.gamification.models import ReglaNivel
 
-from .authentication import EsEstudiante, sesion_activa
+from .authentication import EsEstudiante
 from .models import PerfilEstudiante, Usuario
 from .serializers import (
     GoogleAuthSerializer,
@@ -307,8 +309,53 @@ class GoogleAuthView(APIView):
         )
 
 
+@transaction.atomic
+def _renovar_sesion(refresh, operacion):
+    """Rota la credencial del dispositivo conservando el sid que revoca logout."""
+    sesion = Session.objects.select_for_update().filter(
+        session_key=refresh.get('sid'), expire_date__gt=timezone.now(),
+    ).first()
+    if sesion is None:
+        return None
+    datos = sesion.get_decoded()
+    if str(datos.get('estudiante')) != str(refresh.get(api_settings.USER_ID_CLAIM)):
+        return None
+
+    jti = refresh[api_settings.JTI_CLAIM]
+    vigente = datos.get('renovacion')
+    if not operacion:
+        # Los clientes anteriores reciben solo un nuevo acceso.
+        if vigente and vigente['jti'] != jti:
+            return None
+        return {'access': str(refresh.access_token)}
+
+    solicitud = hashlib.sha256(f'{jti}:{operacion}'.encode()).hexdigest()
+    if vigente and vigente['jti'] != jti:
+        # Si la respuesta se perdió, la misma solicitud recupera el mismo
+        # refresh. Un token sustituido no puede iniciar otra renovación.
+        if solicitud != vigente['solicitud']:
+            return None
+        refresh[api_settings.JTI_CLAIM] = vigente['jti']
+        refresh['iat'] = vigente['iat']
+        refresh['exp'] = vigente['exp']
+    else:
+        refresh.set_jti()
+        refresh.set_iat()
+        refresh.set_exp()
+        datos['renovacion'] = {
+            'solicitud': solicitud,
+            'jti': refresh[api_settings.JTI_CLAIM],
+            'iat': refresh['iat'],
+            'exp': refresh['exp'],
+        }
+        sesion.session_data = SessionStore().encode(datos)
+        sesion.expire_date = refresh.current_time + api_settings.REFRESH_TOKEN_LIFETIME
+        sesion.save(update_fields=['session_data', 'expire_date'])
+    return {'access': str(refresh.access_token), 'refresh': str(refresh)}
+
+
 class RefreshView(APIView):
-    """POST /api/auth/refresh/ -> entrega un nuevo access token usando el refresh."""
+    """POST /api/auth/refresh/ -> renueva el acceso de una sesión activa."""
 
     authentication_classes = []
     permission_classes = [AllowAny]
@@ -326,18 +373,17 @@ class RefreshView(APIView):
             )
 
         user_id = refresh.payload.get(api_settings.USER_ID_CLAIM)
-        existe = (
-            Usuario.objects.filter(id_usuario=user_id)
-            .exclude(esta_activo=False)
-            .exists()
+        activo = Usuario.objects.filter(id_usuario=user_id, esta_activo=True).exists()
+        tokens = activo and _renovar_sesion(
+            refresh, serializer.validated_data.get('renovacion_id'),
         )
-        if not existe or not sesion_activa(refresh):
+        if not tokens:
             return Response(
                 {'error': 'La sesión terminó. Vuelve a iniciar sesión.'},
                 status=status.HTTP_401_UNAUTHORIZED,
             )
 
-        return Response({'access': str(refresh.access_token)}, status=status.HTTP_200_OK)
+        return Response(tokens, headers={'Cache-Control': 'no-store'})
 
 
 class LogoutView(APIView):

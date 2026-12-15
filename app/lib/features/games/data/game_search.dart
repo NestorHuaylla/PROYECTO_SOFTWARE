@@ -23,14 +23,15 @@ GameSearch? configuredGameSearch({
       : null;
   if (endpoint == null || !trustedEndpoint(endpoint)) return null;
 
+  final generation = AuthService.generation;
   return (query) async {
-    final token = AuthService.accessToken;
-    if (token == null || token.isEmpty) throw StateError('Inicia sesión');
-    final get = client?.get ?? http.get;
-    final response = await get(
+    final response = await AuthService.authorized(
       endpoint.replace(queryParameters: {'q': query}),
-      headers: {'Authorization': 'Bearer $token'},
-    ).timeout(const Duration(seconds: 6));
+      token: () =>
+          generation == AuthService.generation ? AuthService.accessToken : null,
+      client: client,
+      timeout: const Duration(seconds: 6),
+    );
     if (response.statusCode != 200) throw const FormatException();
     final data = jsonDecode(utf8.decode(response.bodyBytes));
     if (data is! Map || data['resultados'] is! List) {

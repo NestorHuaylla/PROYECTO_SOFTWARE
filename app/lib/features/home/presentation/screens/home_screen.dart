@@ -1,13 +1,15 @@
 import 'dart:math' as math;
 import 'dart:ui';
+
 import 'package:flutter/material.dart';
+
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/widgets/kadir_motion.dart';
 export '../../../../core/theme/app_colors.dart' show KadirPaletteMode;
 
 /// ============================================================================
 /// 1. MODELOS DE TEMA Y MASCOTA (Sincronizados con Aurora / Órbita / Prisma)
 /// ============================================================================
-
 
 enum KadirMascotId { lumi, kitsune, yaka }
 
@@ -42,6 +44,8 @@ class KadirPalette {
     required this.secondaryBtnGradient,
   });
 
+  Color get onPrimary => isDark ? bgMain : Colors.white;
+
   static KadirPalette fromMode(KadirPaletteMode mode) {
     switch (mode) {
       case KadirPaletteMode.orbita:
@@ -56,18 +60,9 @@ class KadirPalette {
           textMain: Color(0xFFF5F9FF),
           textMuted: Color(0xFF8CA2C0),
           glassBorder: Color(0x4D49E0D3),
-          cardGlassGradient: [
-            Color(0xD9101A2E),
-            Color(0xCC0D1426),
-          ],
-          primaryBtnGradient: [
-            Color(0x4049E0D3),
-            Color(0x40A88FFF),
-          ],
-          secondaryBtnGradient: [
-            Color(0xCC101A2E),
-            Color(0xBF141F36),
-          ],
+          cardGlassGradient: [Color(0xD9101A2E), Color(0xCC0D1426)],
+          primaryBtnGradient: [Color(0x4049E0D3), Color(0x40A88FFF)],
+          secondaryBtnGradient: [Color(0xCC101A2E), Color(0xBF141F36)],
         );
       case KadirPaletteMode.prisma:
         return const KadirPalette(
@@ -81,18 +76,9 @@ class KadirPalette {
           textMain: Color(0xFF2B243E),
           textMuted: Color(0xFF716585),
           glassBorder: Color(0x479B325F),
-          cardGlassGradient: [
-            Color(0xE8FFFFFF),
-            Color(0xDCFFF1EB),
-          ],
-          primaryBtnGradient: [
-            Color(0xB8FFE0D6),
-            Color(0xB8E9DFFF),
-          ],
-          secondaryBtnGradient: [
-            Color(0xDEFFFFFF),
-            Color(0xD4FFF3EE),
-          ],
+          cardGlassGradient: [Color(0xE8FFFFFF), Color(0xDCFFF1EB)],
+          primaryBtnGradient: [Color(0xB8FFE0D6), Color(0xB8E9DFFF)],
+          secondaryBtnGradient: [Color(0xDEFFFFFF), Color(0xD4FFF3EE)],
         );
       case KadirPaletteMode.aurora:
         return const KadirPalette(
@@ -106,18 +92,9 @@ class KadirPalette {
           textMain: Color(0xFF172638),
           textMuted: Color(0xFF5C6E82),
           glassBorder: Color(0x47047D8A),
-          cardGlassGradient: [
-            Color(0xE8FFFFFF),
-            Color(0xDCEAF7FB),
-          ],
-          primaryBtnGradient: [
-            Color(0xB5CCFBF1),
-            Color(0xB5E9D5FF),
-          ],
-          secondaryBtnGradient: [
-            Color(0xE0FFFFFF),
-            Color(0xD6F0F9FF),
-          ],
+          cardGlassGradient: [Color(0xE8FFFFFF), Color(0xDCEAF7FB)],
+          primaryBtnGradient: [Color(0xB5CCFBF1), Color(0xB5E9D5FF)],
+          secondaryBtnGradient: [Color(0xE0FFFFFF), Color(0xD6F0F9FF)],
         );
     }
   }
@@ -189,12 +166,22 @@ class _KadirHomeScreenState extends State<KadirHomeScreen>
     _ambientCtrl = AnimationController(
       vsync: this,
       duration: const Duration(seconds: 6),
-    )..repeat();
+    );
 
     _portalCtrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1180),
+      duration: const Duration(milliseconds: 860),
     );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    syncAmbientMotion(context, _ambientCtrl);
+    if (MediaQuery.disableAnimationsOf(context) && _portalCtrl.isAnimating) {
+      _portalCtrl.stop(canceled: false);
+      if (_activeTransitionTarget == null) _portalCtrl.reset();
+    }
   }
 
   @override
@@ -206,11 +193,16 @@ class _KadirHomeScreenState extends State<KadirHomeScreen>
 
   Future<void> _triggerPortalNavigation(String target) async {
     if (_activeTransitionTarget != null) return;
-    setState(() => _activeTransitionTarget = target);
-
-    _portalCtrl.reset();
-    await _portalCtrl.forward();
-    if (!mounted) return;
+    final animate = !MediaQuery.disableAnimationsOf(context);
+    if (animate) {
+      setState(() => _activeTransitionTarget = target);
+      try {
+        await _portalCtrl.forward(from: 0).orCancel;
+      } on TickerCanceled {
+        return;
+      }
+      if (!mounted) return;
+    }
 
     if (target == 'practice') {
       widget.onContinueLastTopic?.call();
@@ -221,11 +213,16 @@ class _KadirHomeScreenState extends State<KadirHomeScreen>
     }
 
     // Reinicia limpio al volver a Home
-    if (mounted) {
+    if (animate && mounted) {
       await Future.delayed(const Duration(milliseconds: 180));
       if (!mounted) return;
-      _portalCtrl.reset();
       setState(() => _activeTransitionTarget = null);
+      if (MediaQuery.disableAnimationsOf(context)) {
+        _portalCtrl.reset();
+      } else {
+        // Al deshacer la navegación enseguida, la mascota reaparece suavemente.
+        _portalCtrl.animateBack(0, duration: const Duration(milliseconds: 185));
+      }
     }
   }
 
@@ -259,16 +256,14 @@ class _KadirHomeScreenState extends State<KadirHomeScreen>
       body: Stack(
         children: [
           // Capa 0: Fondo atmosférico sincronizado con la paleta activa
-          Positioned.fill(
-            child: _KadirAmbientBackdrop(palette: palette),
-          ),
+          Positioned.fill(child: _KadirAmbientBackdrop(palette: palette)),
 
           // Capa 1: Contenido protegido por SafeArea y LayoutBuilder (cero overflow)
           SafeArea(
             child: LayoutBuilder(
               builder: (context, constraints) {
                 final isWide = constraints.maxWidth >= 780;
-                final isCompactHeight = constraints.maxHeight < 660;
+                final isCompactHeight = constraints.maxHeight < 740;
                 final hPadding = isWide ? 32.0 : 18.0;
                 final vPadding = isCompactHeight ? 10.0 : 16.0;
 
@@ -292,10 +287,13 @@ class _KadirHomeScreenState extends State<KadirHomeScreen>
                             child: LayoutBuilder(
                               builder: (context, bodyConstraints) {
                                 final stageHeight = isWide
-                                    ? bodyConstraints.maxHeight
-                                        .clamp(280.0, 440.0)
-                                    : (bodyConstraints.maxHeight * 0.42)
-                                        .clamp(185.0, 290.0);
+                                    ? bodyConstraints.maxHeight.clamp(
+                                        280.0,
+                                        440.0,
+                                      )
+                                    : (bodyConstraints.maxHeight -
+                                              (isCompactHeight ? 412 : 470))
+                                          .clamp(162.0, 290.0);
 
                                 final stageWidget = _buildPortalMascotStage(
                                   palette: palette,
@@ -337,8 +335,9 @@ class _KadirHomeScreenState extends State<KadirHomeScreen>
                                             children: [
                                               stageWidget,
                                               SizedBox(
-                                                height:
-                                                    isCompactHeight ? 12 : 18,
+                                                height: isCompactHeight
+                                                    ? 12
+                                                    : 18,
                                               ),
                                               panelWidget,
                                               const SizedBox(height: 6),
@@ -368,82 +367,102 @@ class _KadirHomeScreenState extends State<KadirHomeScreen>
         ? _withOpacitySafe(palette.surface, 0.78)
         : _withOpacitySafe(Colors.white, 0.82);
 
-    return Row(
+    final greeting = Text(
+      'Hola, $_firstName',
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(
+        fontSize: 18,
+        fontWeight: FontWeight.w800,
+        letterSpacing: -0.3,
+        color: palette.textMain,
+      ),
+    );
+    final separate =
+        (MediaQuery.sizeOf(context).width < 365 && _firstName.length > 8) ||
+        MediaQuery.textScalerOf(context).scale(18) > 21;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Logo K + Saludo limpio
-        Expanded(
-          child: Row(
-            children: [
-              _KadirIsometricLogo(palette: palette, size: 40),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  'Hola, $_firstName',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -0.3,
-                    color: palette.textMain,
+        Row(
+          children: [
+            _KadirIsometricLogo(palette: palette, size: 40),
+            const SizedBox(width: 12),
+            if (separate) const Spacer() else Expanded(child: greeting),
+            const SizedBox(width: 10),
+
+            // Racha diaria
+            ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth: MediaQuery.sizeOf(context).width * 0.48,
+              ),
+              child: _GlassTapPill(
+                onTap: _activeTransitionTarget == null
+                    ? widget.onOpenProgress
+                    : null,
+                backgroundColor: pillBg,
+                borderColor: palette.glassBorder,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 9,
+                ),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.local_fire_department_rounded,
+                        size: 16,
+                        color: palette.accent,
+                      ),
+                      const SizedBox(width: 5),
+                      Text(
+                        '${widget.streakDays} ${widget.streakDays == 1 ? 'día' : 'días'}',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: palette.textMain,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
-            ],
-          ),
-        ),
-        const SizedBox(width: 10),
+            ),
+            const SizedBox(width: 8),
 
-        // Racha diaria
-        _GlassTapPill(
-          onTap: widget.onOpenProgress,
-          backgroundColor: pillBg,
-          borderColor: palette.glassBorder,
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                Icons.local_fire_department_rounded,
-                size: 16,
-                color: palette.accent,
-              ),
-              const SizedBox(width: 5),
-              Text(
-                '${widget.streakDays} días',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  color: palette.textMain,
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(width: 8),
-
-        // Botón Perfil (Iniciales)
-        _GlassTapPill(
-          onTap: widget.onOpenProfile,
-          backgroundColor: pillBg,
-          borderColor: palette.glassBorder,
-          borderRadius: 999,
-          padding: EdgeInsets.zero,
-          child: SizedBox(
-            width: 40,
-            height: 40,
-            child: Center(
-              child: Text(
-                _initials,
-                style: TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w800,
-                  color: palette.textMain,
+            // Botón Perfil (Iniciales)
+            _GlassTapPill(
+              onTap: _activeTransitionTarget == null
+                  ? widget.onOpenProfile
+                  : null,
+              backgroundColor: pillBg,
+              borderColor: palette.glassBorder,
+              borderRadius: 999,
+              padding: EdgeInsets.zero,
+              child: SizedBox(
+                width: 40,
+                height: 40,
+                child: Center(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      _initials,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w800,
+                        color: palette.textMain,
+                      ),
+                    ),
+                  ),
                 ),
               ),
             ),
-          ),
+          ],
         ),
+        if (separate) ...[const SizedBox(height: 8), greeting],
       ],
     );
   }
@@ -458,19 +477,16 @@ class _KadirHomeScreenState extends State<KadirHomeScreen>
       child: SizedBox(
         width: double.infinity,
         height: height,
-        child: AnimatedBuilder(
-          animation: Listenable.merge([_ambientCtrl, _portalCtrl]),
-          builder: (context, _) {
-            return CustomPaint(
-              painter: _PortalAndMascotPainter(
-                palette: palette,
-                mascotId: widget.mascotId,
-                ambientT: _ambientCtrl.value,
-                walkT: _portalCtrl.value,
-                isTransitioning: _activeTransitionTarget != null,
-              ),
-            );
-          },
+        child: RepaintBoundary(
+          child: CustomPaint(
+            painter: _PortalAndMascotPainter(
+              palette: palette,
+              mascotId: widget.mascotId,
+              ambient: _ambientCtrl,
+              walk: _portalCtrl,
+              isTransitioning: _activeTransitionTarget != null,
+            ),
+          ),
         ),
       ),
     );
@@ -530,24 +546,23 @@ class _KadirHomeScreenState extends State<KadirHomeScreen>
                   // Nivel + XP + Título
                   Expanded(
                     child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Row(
+                        Wrap(
+                          alignment: WrapAlignment.spaceBetween,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: 8,
+                          runSpacing: 5,
                           children: [
-                            Expanded(
-                              child: Text(
-                                'Nivel ${widget.userLevel.toString().padLeft(2, '0')} · ${(xpPercent * 100).round()}%',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w800,
-                                  letterSpacing: 0.4,
-                                  color: palette.primary,
-                                ),
+                            Text(
+                              'Nivel ${widget.userLevel.toString().padLeft(2, '0')} · ${(xpPercent * 100).round()}%',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 0.4,
+                                color: palette.primary,
                               ),
                             ),
-                            const SizedBox(width: 8),
                             Container(
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 8,
@@ -574,8 +589,6 @@ class _KadirHomeScreenState extends State<KadirHomeScreen>
                         const SizedBox(height: 3),
                         Text(
                           widget.rankTitle,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             fontSize: 15.5,
                             fontWeight: FontWeight.w800,
@@ -591,28 +604,14 @@ class _KadirHomeScreenState extends State<KadirHomeScreen>
               SizedBox(height: compact ? 10 : 14),
 
               // Barra de XP
-              ClipRRect(
-                borderRadius: BorderRadius.circular(999),
-                child: Container(
-                  height: 9,
-                  color: palette.isDark
-                      ? _withOpacitySafe(Colors.white, 0.08)
-                      : _withOpacitySafe(palette.primary, 0.13),
-                  alignment: Alignment.centerLeft,
-                  child: FractionallySizedBox(
-                    widthFactor: xpPercent,
-                    child: Container(
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(999),
-                        gradient: LinearGradient(
-                          colors: [palette.primary, palette.secondary],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
+              KadirProgressBar(
+                value: xpPercent,
+                height: 9,
+                colors: [palette.primary, palette.secondary],
+                track: palette.isDark
+                    ? _withOpacitySafe(Colors.white, 0.08)
+                    : _withOpacitySafe(palette.primary, 0.13),
               ),
-
               SizedBox(height: compact ? 10 : 14),
 
               // Divisor + Ritmo Semanal (blindado contra overflow horizontal)
@@ -627,77 +626,89 @@ class _KadirHomeScreenState extends State<KadirHomeScreen>
                     ),
                   ),
                 ),
-                child: Row(
-                  children: [
-                    Text(
+                child: LayoutBuilder(
+                  builder: (context, bounds) {
+                    final label = Text(
                       'Ritmo semanal',
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
                         color: palette.textMuted,
                       ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Align(
-                        alignment: Alignment.centerRight,
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: List.generate(weekDays.length, (i) {
-                              final isDone = widget.activeWeekdays?.contains(i + 1)
-                                  ?? (i < activeDays);
-                              final isToday =
-                                  i + 1 == (widget.today ?? activeDays);
-                              return Container(
-                                width: 28,
-                                height: 28,
-                                margin: EdgeInsets.only(left: i == 0 ? 0 : 6),
-                                decoration: BoxDecoration(
-                                  borderRadius: BorderRadius.circular(8),
-                                  gradient: isDone
-                                      ? LinearGradient(
-                                          begin: Alignment.topLeft,
-                                          end: Alignment.bottomRight,
-                                          colors: [
+                    );
+                    final calendar = Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      spacing: 3,
+                      children: List.generate(weekDays.length, (i) {
+                        final isDone =
+                            widget.activeWeekdays?.contains(i + 1) ??
+                            (i < activeDays);
+                        final isToday = i + 1 == (widget.today ?? activeDays);
+                        return Flexible(
+                          child: Container(
+                            width: 28,
+                            height: 28,
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(8),
+                              gradient: isDone
+                                  ? LinearGradient(
+                                      begin: Alignment.topLeft,
+                                      end: Alignment.bottomRight,
+                                      colors: [
+                                        palette.primary,
+                                        palette.secondary,
+                                      ],
+                                    )
+                                  : null,
+                              color: isDone
+                                  ? null
+                                  : (palette.isDark
+                                        ? _withOpacitySafe(Colors.white, 0.07)
+                                        : _withOpacitySafe(
                                             palette.primary,
-                                            palette.secondary,
-                                          ],
-                                        )
-                                      : null,
-                                  color: isDone
-                                      ? null
-                                      : (palette.isDark
-                                          ? _withOpacitySafe(Colors.white, 0.07)
-                                          : _withOpacitySafe(
-                                              palette.primary, 0.10)),
-                                  border: isToday
-                                      ? Border.all(
-                                          color: palette.primary,
-                                          width: 1.8,
-                                        )
-                                      : null,
-                                ),
-                                child: Center(
-                                  child: Text(
-                                    weekDays[i],
-                                    style: TextStyle(
-                                      fontSize: 10.5,
-                                      fontWeight: FontWeight.w800,
-                                      color: isDone
-                                          ? Colors.white
-                                          : palette.textMuted,
-                                    ),
+                                            0.10,
+                                          )),
+                              border: isToday
+                                  ? Border.all(
+                                      color: palette.primary,
+                                      width: 1.8,
+                                    )
+                                  : null,
+                            ),
+                            child: Center(
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  weekDays[i],
+                                  style: TextStyle(
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: isDone
+                                        ? palette.onPrimary
+                                        : palette.textMuted,
                                   ),
                                 ),
-                              );
-                            }),
+                              ),
+                            ),
                           ),
-                        ),
-                      ),
-                    ),
-                  ],
+                        );
+                      }),
+                    );
+                    if (bounds.maxWidth <
+                        212 + MediaQuery.textScalerOf(context).scale(12) * 8) {
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [label, const SizedBox(height: 8), calendar],
+                      );
+                    }
+                    return Row(
+                      children: [
+                        label,
+                        const SizedBox(width: 12),
+                        Expanded(child: calendar),
+                      ],
+                    );
+                  },
                 ),
               ),
             ],
@@ -707,15 +718,16 @@ class _KadirHomeScreenState extends State<KadirHomeScreen>
         SizedBox(height: compact ? 10 : 12),
 
         // B. BOTÓN PRIMARIO: CONTINUAR CON EL ÚLTIMO TEMA
-        Opacity(
+        AnimatedOpacity(
+          duration: MediaQuery.disableAnimationsOf(context)
+              ? Duration.zero
+              : const Duration(milliseconds: 140),
           opacity: isBusy && _activeTransitionTarget != 'practice' ? 0.65 : 1,
           child: Material(
             color: Colors.transparent,
             child: InkWell(
               borderRadius: BorderRadius.circular(22),
-              onTap: isBusy
-                  ? null
-                  : () => _triggerPortalNavigation('practice'),
+              onTap: isBusy ? null : () => _triggerPortalNavigation('practice'),
               child: _GlassSurfaceCard(
                 palette: palette,
                 gradientColors: palette.primaryBtnGradient,
@@ -744,13 +756,13 @@ class _KadirHomeScreenState extends State<KadirHomeScreen>
                               const SizedBox(width: 6),
                               Expanded(
                                 child: Text(
-                                  widget.lastTopicCategory.toUpperCase(),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
+                                  widget.lastTopicCategory
+                                      .toUpperCase()
+                                      .replaceAll('UNIDAD ', 'UNIDAD\u00a0'),
                                   style: TextStyle(
                                     fontSize: 9.5,
                                     fontWeight: FontWeight.w800,
-                                    letterSpacing: 0.9,
+                                    letterSpacing: 0.4,
                                     color: palette.primary,
                                   ),
                                 ),
@@ -791,9 +803,7 @@ class _KadirHomeScreenState extends State<KadirHomeScreen>
                                   ),
                                 ),
                                 child: Text(
-                                  '✦ ${widget.lastTopicTitle}',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
+                                  widget.lastTopicTitle,
                                   style: TextStyle(
                                     fontSize: 12.5,
                                     fontWeight: FontWeight.w800,
@@ -835,7 +845,10 @@ class _KadirHomeScreenState extends State<KadirHomeScreen>
         SizedBox(height: compact ? 8 : 10),
 
         // C. BOTÓN SECUNDARIO: MODOS DE APRENDIZAJE
-        Opacity(
+        AnimatedOpacity(
+          duration: MediaQuery.disableAnimationsOf(context)
+              ? Duration.zero
+              : const Duration(milliseconds: 140),
           opacity: isBusy && _activeTransitionTarget != 'modes' ? 0.65 : 1,
           child: Material(
             color: Colors.transparent,
@@ -863,8 +876,7 @@ class _KadirHomeScreenState extends State<KadirHomeScreen>
                     Flexible(
                       child: Text(
                         'Modos de aprendizaje',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
                         style: TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.w800,
@@ -892,14 +904,27 @@ class _KadirHomeScreenState extends State<KadirHomeScreen>
                 gradientColors: palette.secondaryBtnGradient,
                 borderRadius: 20,
                 highlightBorder: _activeTransitionTarget == 'arena',
-                padding: EdgeInsets.symmetric(horizontal: 18, vertical: compact ? 13 : 15),
+                padding: EdgeInsets.symmetric(
+                  horizontal: 18,
+                  vertical: compact ? 13 : 15,
+                ),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Icon(Icons.emoji_events_outlined, color: palette.accent, size: 20),
+                    Icon(
+                      Icons.emoji_events_outlined,
+                      color: palette.accent,
+                      size: 20,
+                    ),
                     const SizedBox(width: 10),
-                    Text('Arena', style: TextStyle(color: palette.textMain,
-                        fontWeight: FontWeight.w800, fontSize: 14)),
+                    Text(
+                      'Arena',
+                      style: TextStyle(
+                        color: palette.textMain,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 14,
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -1139,17 +1164,21 @@ class _KadirIsometricLogo extends StatelessWidget {
 class _PortalAndMascotPainter extends CustomPainter {
   final KadirPalette palette;
   final KadirMascotId mascotId;
-  final double ambientT;
-  final double walkT;
+  final Animation<double> ambient;
+  final Animation<double> walk;
   final bool isTransitioning;
 
-  const _PortalAndMascotPainter({
+  _PortalAndMascotPainter({
     required this.palette,
     required this.mascotId,
-    required this.ambientT,
-    required this.walkT,
+    required this.ambient,
+    required this.walk,
     required this.isTransitioning,
-  });
+  }) : super(repaint: Listenable.merge([ambient, walk]));
+
+  double get ambientT => ambient.value;
+  double get walkT => walk.value;
+  double get angle => ambientT * math.pi * 2;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -1161,12 +1190,7 @@ class _PortalAndMascotPainter extends CustomPainter {
     final portalW = unit * 0.86;
     final portalH = unit * 1.62;
 
-    // 1. Anillos orbitales de fondo
-    final ringPaint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.2
-      ..color = _withOpacitySafe(palette.primary, palette.isDark ? 0.18 : 0.14);
-    canvas.drawCircle(Offset(cx, cy), unit * 1.05, ringPaint);
+    _drawOrbit(canvas, Offset(cx, cy), unit * 1.03);
 
     // 2. Portal Vertical Monumental (Arco monolítico + vórtice luminoso)
     _drawMonumentalPortal(canvas, portalCenter, portalW, portalH);
@@ -1177,32 +1201,37 @@ class _PortalAndMascotPainter extends CustomPainter {
     final baseY = portalCenter.dy + portalH * 0.16;
 
     double mascotX = startX;
-    double mascotY = baseY + math.sin(ambientT * math.pi * 2) * (unit * 0.045);
+    final hovering = math.sin(angle) * unit * .045;
+    double mascotY = baseY + hovering;
     double mascotScale = 1.0;
-    double mascotOpacity = 1.0;
+    double mascotOpacity = isTransitioning ? 1 : 1 - walkT;
     double stridePhase = 0.0;
-    bool excited = isTransitioning;
 
     if (isTransitioning) {
       if (walkT < 0.20) {
         // Fase 1: Salto breve de entusiasmo
         final p = walkT / 0.20;
-        mascotY = baseY - math.sin(p * math.pi) * (unit * 0.11);
+        mascotY =
+            baseY + hovering * (1 - p) - math.sin(p * math.pi) * unit * .11;
       } else if (walkT < 0.78) {
         // Fase 2: Caminata alegre con zancadas rítmicas hacia el portal
         final p = (walkT - 0.20) / 0.58;
         final eased = Curves.easeInOutCubic.transform(p);
         mascotX = lerpDouble(startX, targetX, eased)!;
-        stridePhase = p * math.pi * 6;
-        mascotY = baseY - (math.sin(stridePhase).abs() * (unit * 0.07));
+        stridePhase = p * math.pi * 4;
+        mascotY = baseY - math.sin(stridePhase).abs() * unit * .065;
         mascotScale = lerpDouble(1.0, 0.90, eased)!;
       } else {
         // Fase 3: Cruce limpio a través de la cortina de luz del portal
-        final p = ((walkT - 0.78) / 0.22).clamp(0.0, 1.0);
-        mascotX = lerpDouble(targetX, portalCenter.dx - portalW * 0.08, p)!;
-        mascotY = baseY - unit * 0.03;
-        mascotScale = lerpDouble(0.90, 0.68, p)!;
-        mascotOpacity = (1.0 - p).clamp(0.0, 1.0);
+        final p = const Interval(
+          .78,
+          1,
+          curve: Curves.easeInOut,
+        ).transform(walkT);
+        mascotX = lerpDouble(targetX, portalCenter.dx, p)!;
+        mascotY = lerpDouble(baseY, portalCenter.dy, p)!;
+        mascotScale = lerpDouble(.90, .36, p)!;
+        mascotOpacity = 1 - p;
       }
     }
 
@@ -1215,47 +1244,125 @@ class _PortalAndMascotPainter extends CustomPainter {
         canvas,
         unit * 0.42,
         opacity: mascotOpacity,
-        excited: excited,
+        excited: isTransitioning,
         stridePhase: stridePhase,
       );
       canvas.restore();
     }
 
     // 5. Destello luminoso al cruzar el umbral
-    if (isTransitioning && walkT >= 0.74) {
-      final flashP = ((walkT - 0.74) / 0.26).clamp(0.0, 1.0);
-      final flashIntensity = math.sin(flashP * math.pi);
+    if (isTransitioning && walkT >= 0.66) {
+      final flashP = const Interval(.66, 1).transform(walkT);
+      final flashIntensity = math.pow(math.sin(flashP * math.pi), 2).toDouble();
       final flashPaint = Paint()
-        ..shader = RadialGradient(
-          colors: [
-            _withOpacitySafe(Colors.white, 0.85 * flashIntensity),
-            _withOpacitySafe(palette.primary, 0.45 * flashIntensity),
-            Colors.transparent,
-          ],
-        ).createShader(
-          Rect.fromCircle(center: portalCenter, radius: portalH * 0.58),
-        );
+        ..shader =
+            RadialGradient(
+              colors: [
+                _withOpacitySafe(Colors.white, 0.62 * flashIntensity),
+                _withOpacitySafe(palette.primary, 0.32 * flashIntensity),
+                Colors.transparent,
+              ],
+            ).createShader(
+              Rect.fromCircle(center: portalCenter, radius: portalH * 0.58),
+            );
       canvas.drawCircle(portalCenter, portalH * 0.58, flashPaint);
+      final spread = Curves.easeOut.transform(flashP);
+      for (var i = 0; i < 8; i++) {
+        final direction = math.pi * (i + .5) / 4;
+        final offset = Offset.fromDirection(
+          direction,
+          unit * (.21 + spread * .72),
+        );
+        _drawSpark(
+          canvas,
+          portalCenter + offset,
+          unit * .056 * flashIntensity,
+          i.isEven ? palette.accent : palette.primary,
+        );
+      }
     }
   }
 
-  void _drawMonumentalPortal(
-    Canvas canvas,
-    Offset center,
-    double w,
-    double h,
-  ) {
-    final energyBoost = isTransitioning ? 1.0 + math.sin(walkT * math.pi) * 0.5 : 1.0;
+  void _drawSpark(Canvas canvas, Offset center, double radius, Color color) {
+    if (radius < .1) return;
+    canvas.save();
+    canvas.translate(center.dx, center.dy);
+    canvas.scale(radius);
+    final star = Path()
+      ..moveTo(0, -1)
+      ..quadraticBezierTo(.08, -.12, .78, 0)
+      ..quadraticBezierTo(.08, .12, 0, 1)
+      ..quadraticBezierTo(-.08, .12, -.78, 0)
+      ..quadraticBezierTo(-.08, -.12, 0, -1);
+    canvas.drawPath(star, Paint()..color = color);
+    canvas.restore();
+  }
+
+  void _drawOrbit(Canvas canvas, Offset center, double radius) {
+    final ring = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1
+      ..color = _withOpacitySafe(palette.primary, .21);
+    canvas.drawCircle(center, radius, ring);
+
+    // Dos pequeñas estelas opuestas giran al mismo ritmo que la flotación.
+    final bounds = Rect.fromCircle(center: Offset.zero, radius: radius);
+    canvas.save();
+    canvas.translate(center.dx, center.dy);
+    canvas.rotate(angle - math.pi * .8);
+    for (final color in [palette.primary, palette.secondary]) {
+      ring
+        ..strokeWidth = 1.8
+        ..shader = SweepGradient(
+          endAngle: 1.2,
+          colors: [_withOpacitySafe(color, 0), color],
+        ).createShader(bounds);
+      canvas.drawArc(bounds, 0, 1.2, false, ring);
+      final head = Offset.fromDirection(1.2, radius);
+      canvas.drawCircle(
+        head,
+        radius * .052,
+        Paint()..color = _withOpacitySafe(color, .18),
+      );
+      canvas.drawCircle(head, radius * .025, Paint()..color = color);
+      canvas.rotate(math.pi);
+    }
+    canvas.restore();
+
+    for (final (i, point) in const [
+      Offset(.32, -.59),
+      Offset(.47, -.48),
+      Offset(-1.08, -.24),
+      Offset(.15, .8),
+      Offset(1.06, .2),
+    ].indexed) {
+      final pulse = .72 + .28 * math.cos(angle * 2 + i * 2.4);
+      _drawSpark(
+        canvas,
+        center + point * radius,
+        radius * (i.isEven ? .065 : .037) * pulse,
+        i.isEven ? palette.accent : palette.secondary,
+      );
+    }
+  }
+
+  void _drawMonumentalPortal(Canvas canvas, Offset center, double w, double h) {
+    final energyBoost = isTransitioning
+        ? 1.0 + math.sin(walkT * math.pi) * 0.5
+        : 1.0;
 
     // Halo externo
     final haloPaint = Paint()
-      ..shader = RadialGradient(
-        colors: [
-          _withOpacitySafe(palette.primary, 0.30 * energyBoost),
-          _withOpacitySafe(palette.secondary, 0.14 * energyBoost),
-          Colors.transparent,
-        ],
-      ).createShader(Rect.fromCenter(center: center, width: w * 1.9, height: h * 1.35));
+      ..shader =
+          RadialGradient(
+            colors: [
+              _withOpacitySafe(palette.primary, 0.30 * energyBoost),
+              _withOpacitySafe(palette.secondary, 0.14 * energyBoost),
+              Colors.transparent,
+            ],
+          ).createShader(
+            Rect.fromCenter(center: center, width: w * 1.9, height: h * 1.35),
+          );
     canvas.drawOval(
       Rect.fromCenter(center: center, width: w * 1.75, height: h * 1.22),
       haloPaint,
@@ -1329,7 +1436,7 @@ class _PortalAndMascotPainter extends CustomPainter {
       final phase = (ambientT + i * 0.25) % 1.0;
       final ringW = innerRect.width * (0.22 + phase * 0.88);
       final ringH = innerRect.height * (0.22 + phase * 0.88);
-      final alpha = (1.0 - phase) * 0.55;
+      final alpha = math.sin(phase * math.pi) * .43;
       canvas.drawOval(
         Rect.fromCenter(center: center, width: ringW, height: ringH),
         Paint()
@@ -1353,6 +1460,20 @@ class _PortalAndMascotPainter extends CustomPainter {
     // Gema superior del monolito
     final gemTop = Offset(center.dx, center.dy - h * 0.56);
     final gemSize = w * 0.12;
+    final glow = Rect.fromCircle(
+      center: gemTop,
+      radius: gemSize * (1.8 + .24 * math.cos(angle * 2)),
+    );
+    canvas.drawOval(
+      glow,
+      Paint()
+        ..shader = RadialGradient(
+          colors: [
+            _withOpacitySafe(palette.primary, .38),
+            _withOpacitySafe(palette.primary, 0),
+          ],
+        ).createShader(glow),
+    );
     final gemPath = Path()
       ..moveTo(gemTop.dx, gemTop.dy - gemSize)
       ..lineTo(gemTop.dx + gemSize * 0.75, gemTop.dy)
@@ -1370,8 +1491,8 @@ class _PortalAndMascotPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _PortalAndMascotPainter oldDelegate) {
-    return oldDelegate.ambientT != ambientT ||
-        oldDelegate.walkT != walkT ||
+    return oldDelegate.ambient != ambient ||
+        oldDelegate.walk != walk ||
         oldDelegate.isTransitioning != isTransitioning ||
         oldDelegate.palette.name != palette.name ||
         oldDelegate.mascotId != mascotId;
@@ -1389,8 +1510,13 @@ class KadirMascotPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     canvas.save();
     canvas.translate(size.width / 2, size.height * 0.44);
-    drawMascot(canvas, size.shortestSide * 0.42,
-        opacity: 1, excited: true, stridePhase: 0);
+    drawMascot(
+      canvas,
+      size.shortestSide * 0.42,
+      opacity: 1,
+      excited: true,
+      stridePhase: 0,
+    );
     canvas.restore();
   }
 

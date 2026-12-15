@@ -86,6 +86,25 @@ class TutorSession extends ChangeNotifier {
     messages.add((student: student, text: text));
   }
 
+  // Solo saludos completos. «Hola, no entiendo las fracciones» es una duda.
+  static final _greeting = RegExp(
+    r'^(?:hola+|buenas(?: tardes| noches)?|buenos d[ií]as|buen d[ií]a|hey|qu[eé] tal)'
+    r'(?: (?:mano|lumi|kitsune|yaka|tutor))?(?: c[oó]mo est[aá]s| qu[eé] tal)?$',
+  );
+
+  String get _greetingReply => switch (stage) {
+    TutorStage.difficulty =>
+      '¡Hola! Cuéntame qué se te complica o elige cómo quieres empezar.',
+    TutorStage.familiar =>
+      '¡Hola! ¿Usamos un ejemplo de fútbol, cocina o algún videojuego?',
+    TutorStage.plan =>
+      '¡Hola! Tu plan está listo. ¿Empezamos la primera clase?',
+    TutorStage.lesson => '¡Hola! ¿Qué duda tienes sobre «${lesson.title}»?',
+    TutorStage.quiz => '¡Hola! Si necesitas ayuda, toca «Dame una pista».',
+    TutorStage.reviewed => '¡Hola! ¿Pasamos a la siguiente clase?',
+    TutorStage.finished => '¡Hola! ¿Qué parte del tema quieres repasar?',
+  };
+
   void restart() {
     if (busy) return;
     stage = TutorStage.difficulty;
@@ -109,6 +128,25 @@ class TutorSession extends ChangeNotifier {
     final text = game?.label ?? input.trim();
     if (busy || text.isEmpty) return;
     final lower = text.toLowerCase();
+    if (stage == TutorStage.quiz) {
+      final choice = question.options.indexWhere(
+        (o) => o.toLowerCase() == lower,
+      );
+      final letter = lower.length == 1 ? lower.codeUnitAt(0) - 97 : -1;
+      if (choice >= 0 || (letter >= 0 && letter < question.options.length)) {
+        choose(choice >= 0 ? choice : letter);
+        return;
+      }
+    }
+    final words = lower
+        .replaceAll(RegExp(r'[^\p{L}\p{N}]+', unicode: true), ' ')
+        .trim();
+    if (game == null && kind == HelpKind.duda && _greeting.hasMatch(words)) {
+      _say(text, student: true);
+      _say(_greetingReply);
+      notifyListeners();
+      return;
+    }
     if (stage == TutorStage.difficulty) {
       _difficulty = text;
       focus = lower.contains('examen')
@@ -150,16 +188,8 @@ class TutorSession extends ChangeNotifier {
       });
       return;
     }
-    if (stage == TutorStage.quiz) {
-      final choice = question.options.indexWhere(
-        (o) => o.toLowerCase() == lower,
-      );
-      final letter = lower.length == 1 ? lower.codeUnitAt(0) - 97 : -1;
-      if (choice >= 0 || (letter >= 0 && letter < question.options.length)) {
-        choose(choice >= 0 ? choice : letter);
-        return;
-      }
-    } else if (!finished &&
+    if (stage != TutorStage.quiz &&
+        !finished &&
         const {
           'sí',
           'si',

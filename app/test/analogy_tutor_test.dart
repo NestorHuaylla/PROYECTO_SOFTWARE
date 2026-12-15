@@ -56,6 +56,78 @@ Future<void> tap(WidgetTester t, String label) async {
 }
 
 void main() {
+  testWidgets('Saludar abre el chat y permite seguir eligiendo cómo empezar', (
+    t,
+  ) async {
+    screenSize(t, const Size(320, 568));
+    await t.pumpWidget(
+      MaterialApp(home: KadirPracticeScreen(area: topic.area)),
+    );
+    await tap(t, 'Aprender con analogías');
+    final field = find.byType(TextField);
+    await t.enterText(field, 'hola');
+    await t.pump();
+    await t.tap(find.byTooltip('Enviar'));
+    await t.pumpAndSettle();
+    expect(find.text('hola'), findsOneWidget);
+    expect(find.textContaining('¡Hola!').hitTestable(), findsOneWidget);
+    expect(find.text('Fútbol'), findsNothing);
+    await tap(t, 'Desde cero');
+    await t.enterText(field, '¡HOLA, mano! 👋');
+    await t.testTextInput.receiveAction(TextInputAction.send);
+    await t.pumpAndSettle();
+    expect(find.textContaining('¡Hola!'), findsNWidgets(2));
+    await tap(t, 'Fútbol');
+    expect(find.text('Tu plan de clases'), findsOneWidget);
+  });
+
+  test(
+    'Un saludo no consume solicitudes ni altera el plan o la práctica',
+    () async {
+      final sent = <Map<String, dynamic>>[];
+      final chat = TutorSession(
+        topic,
+        ApiTutor(
+          endpoint: Uri.https('example.test', '/tutor/'),
+          accessToken: () => 'prueba',
+          client: MockClient((request) async {
+            sent.add(
+              jsonDecode(utf8.decode(request.bodyBytes))
+                  as Map<String, dynamic>,
+            );
+            return http.Response.bytes(
+              utf8.encode(jsonEncode(samplePlan())),
+              200,
+            );
+          }),
+        ),
+      );
+      await chat.send('Hola');
+      expect(chat.stage, TutorStage.difficulty);
+      await chat.send('Hola, quiero repasar fracciones');
+      await chat.send('Buenos días');
+      expect(chat.stage, TutorStage.familiar);
+      expect(sent, isEmpty);
+      await chat.send('Música');
+      expect(sent.single['dificultad'], 'Hola, quiero repasar fracciones');
+      expect(sent.single['referencia'], 'Música');
+      expect(chat.focus, KadirStudyFocus.repasoRapido);
+      chat.advance();
+      await chat.send('Hola, Lumi. ¿Cómo estás?');
+      expect(chat.messages.last.text, contains(chat.lesson.title));
+      expect(chat.stage, TutorStage.lesson);
+      chat.advance();
+      chat.choose(0);
+      final mark = chat.bookmark;
+      await chat.send('¡Holaaa!');
+      expect(chat.messages.last.student, isFalse);
+      expect(chat.messages.last.text, startsWith('¡Hola!'));
+      expect(chat.bookmark, mark);
+      expect(chat.solved, 1);
+      expect(sent, hasLength(1));
+    },
+  );
+
   test(
     'Los doce temas admiten cada referencia y terminan solo al acertar',
     () async {

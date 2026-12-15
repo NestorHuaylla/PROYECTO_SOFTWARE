@@ -1,12 +1,18 @@
 import 'dart:math' as math;
 import 'dart:ui';
+
 import 'package:flutter/material.dart';
+
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/widgets/entry_layout.dart';
+import '../../../../core/widgets/kadir_motion.dart';
+import '../../../../core/widgets/screen_transitions.dart';
 import '../../../auth/presentation/screen/login_screen.dart';
 import '../../../onboarding/presentation/screens/onboarding_screen.dart';
 import '../../../settings/presentation/screens/theme_customization_screen.dart';
 import '../../../auth/data/auth_service.dart';
 import '../../../home/presentation/screens/kadir_shell_screen.dart';
+
 /// Helper seguro para evitar el warning de `.withOpacity()` en Flutter 3.27+
 Color _alpha(Color color, double opacity) {
   return color.withAlpha((opacity.clamp(0.0, 1.0) * 255).round());
@@ -112,12 +118,19 @@ class _WelcomeScreenState extends State<WelcomeScreen>
     _ambientController = AnimationController(
       vsync: this,
       duration: const Duration(seconds: 12),
-    )..repeat();
+    );
 
     _orbitController = AnimationController(
       vsync: this,
       duration: const Duration(seconds: 26),
-    )..repeat();
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    syncAmbientMotion(context, _ambientController);
+    syncAmbientMotion(context, _orbitController);
   }
 
   @override
@@ -128,11 +141,12 @@ class _WelcomeScreenState extends State<WelcomeScreen>
   }
 
   _SatelliteNode get _currentNode => _kSatelliteNodes.firstWhere(
-        (n) => n.id == _activeNodeId,
-        orElse: () => _kSatelliteNodes.first,
-      );
+    (n) => n.id == _activeNodeId,
+    orElse: () => _kSatelliteNodes.first,
+  );
 
   void _handlePointerMove(PointerEvent event, Size screenSize) {
+    if (MediaQuery.disableAnimationsOf(context)) return;
     if (screenSize.width <= 0 || screenSize.height <= 0) return;
     final normX = (event.localPosition.dx / screenSize.width - 0.5) * 2;
     final normY = (event.localPosition.dy / screenSize.height - 0.5) * 2;
@@ -140,6 +154,7 @@ class _WelcomeScreenState extends State<WelcomeScreen>
       _pointerOffset = Offset(normX * 20, normY * 16);
     });
   }
+
   void _handleStart() {
     if (widget.onStart != null) {
       widget.onStart!();
@@ -151,31 +166,30 @@ class _WelcomeScreenState extends State<WelcomeScreen>
       ),
     );
   }
-void _handleLogin() {
-  if (widget.onLogin != null) {
-    widget.onLogin!();
-    return;
-  }
-  Navigator.of(context).push(
-    MaterialPageRoute(
-      builder: (loginContext) => LoginScreen(
-        paletteMode: _mode,
-        onBackendAuth:
-      
-        AuthService().login,
-        onLoginSuccess: () {
-          Navigator.of(loginContext).pushAndRemoveUntil(
-            MaterialPageRoute(
-              builder: (_) => KadirShellScreen(initialPalette: _mode),
-            ),
-            (route) => false,
-          );
-        },
-      ),
-    ),
-  );
 
-}
+  void _handleLogin() {
+    if (widget.onLogin != null) {
+      widget.onLogin!();
+      return;
+    }
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (loginContext) => LoginScreen(
+          paletteMode: _mode,
+          onBackendAuth: AuthService().login,
+          onLoginSuccess: () {
+            Navigator.of(loginContext).pushAndRemoveUntil(
+              MaterialPageRoute(
+                builder: (_) => KadirShellScreen(initialPalette: _mode),
+              ),
+              (route) => false,
+            );
+          },
+        ),
+      ),
+    );
+  }
+
   void _handleSelectTheme() {
     if (widget.onSelectTheme != null) {
       widget.onSelectTheme!();
@@ -192,11 +206,13 @@ void _handleLogin() {
       ),
     );
   }
+
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.fromMode(_mode);
     final size = MediaQuery.sizeOf(context);
     final node = _currentNode;
+    final compact = size.height < 700 || size.width < 365;
 
     final glassBorder = colors.isDark
         ? _alpha(const Color(0xFF5EEAD4), 0.36)
@@ -210,8 +226,9 @@ void _handleLogin() {
         ? _alpha(const Color(0xFF0C1220), 0.64)
         : _alpha(Colors.white, 0.62);
 
-    final cleanAccentText =
-        colors.isDark ? const Color(0xFFC4B5FD) : const Color(0xFF4C1D95);
+    final cleanAccentText = colors.isDark
+        ? const Color(0xFFC4B5FD)
+        : const Color(0xFF4C1D95);
 
     return Scaffold(
       backgroundColor: colors.bgMain,
@@ -219,7 +236,9 @@ void _handleLogin() {
         onPointerHover: (e) => _handlePointerMove(e, size),
         onPointerMove: (e) => _handlePointerMove(e, size),
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 500),
+          duration: MediaQuery.disableAnimationsOf(context)
+              ? Duration.zero
+              : const Duration(milliseconds: 500),
           color: colors.bgMain,
           width: double.infinity,
           height: double.infinity,
@@ -233,37 +252,45 @@ void _handleLogin() {
                 builder: (context, _) {
                   final t = _ambientController.value * 2 * math.pi;
                   final float1X = math.sin(t) * 18.0 + _pointerOffset.dx;
-                  final float1Y = math.cos(t * 0.8) * 14.0 + _pointerOffset.dy;
+                  final float1Y = math.cos(t) * 14.0 + _pointerOffset.dy;
 
                   final float2X =
-                      math.cos(t * 0.9) * -20.0 - _pointerOffset.dx * 0.85;
+                      math.cos(t + 0.4) * -20.0 - _pointerOffset.dx * 0.85;
                   final float2Y =
-                      math.sin(t * 1.1) * 16.0 - _pointerOffset.dy * 0.85;
+                      math.sin(t + 0.4) * 16.0 - _pointerOffset.dy * 0.85;
 
                   final float3X =
-                      math.sin(t * 0.7 + 1.2) * 14.0 + _pointerOffset.dx * 0.5;
+                      math.sin(t + 1.2) * 14.0 + _pointerOffset.dx * 0.5;
                   final float3Y =
-                      math.cos(t * 0.7 + 0.8) * -12.0 - _pointerOffset.dy * 0.5;
+                      math.cos(t + 0.8) * -12.0 - _pointerOffset.dy * 0.5;
 
                   return Stack(
                     children: [
                       // Orbe Desenfocado 1 (Reacciona al nodo activo y al cursor)
                       AnimatedPositioned(
-                        duration: const Duration(milliseconds: 950),
+                        duration: MediaQuery.disableAnimationsOf(context)
+                            ? Duration.zero
+                            : const Duration(milliseconds: 950),
                         curve: Curves.easeOutCubic,
-                        top: size.height * node.orb1Top - 160 + float1Y,
-                        left: size.width * node.orb1Left - 160 + float1X,
-                        child: Container(
-                          width: 320,
-                          height: 320,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            gradient: RadialGradient(
-                              colors: [
-                                _alpha(colors.primary, 0.34),
-                                _alpha(colors.primary, 0.0),
-                              ],
-                              stops: const [0.0, 0.74],
+                        top: size.height * node.orb1Top - 160,
+                        left: size.width * node.orb1Left - 160,
+                        child: Transform.translate(
+                          offset: Offset(float1X, float1Y),
+                          child: Transform.translate(
+                            offset: Offset(-float2X, -float2Y),
+                            child: Container(
+                              width: 320,
+                              height: 320,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                gradient: RadialGradient(
+                                  colors: [
+                                    _alpha(colors.primary, 0.34),
+                                    _alpha(colors.primary, 0.0),
+                                  ],
+                                  stops: const [0.0, 0.74],
+                                ),
+                              ),
                             ),
                           ),
                         ),
@@ -271,7 +298,9 @@ void _handleLogin() {
 
                       // Orbe Desenfocado 2 (Secundario en contra-fase suave)
                       AnimatedPositioned(
-                        duration: const Duration(milliseconds: 950),
+                        duration: MediaQuery.disableAnimationsOf(context)
+                            ? Duration.zero
+                            : const Duration(milliseconds: 950),
                         curve: Curves.easeOutCubic,
                         bottom: size.height * node.orb2Bottom - 160 + float2Y,
                         right: size.width * node.orb2Right - 160 + float2X,
@@ -331,56 +360,27 @@ void _handleLogin() {
               // ===============================================================
               // CONTENIDO PRINCIPAL
               // ===============================================================
-              SafeArea(
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 460),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 20,
-                        vertical: 14,
-                      ),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          // 1. CABECERA NEO-SWISS + SELECTOR DE PALETA EN CRISTAL
-                          _buildHeader(colors),
-
-                          // 2. ESCENARIO HERO + TÍTULO + BOTONES CRISTAL
-                          Expanded(
-                            child: Center(
-                              child: SingleChildScrollView(
-                                physics: const BouncingScrollPhysics(),
-                                child: Padding(
-                                  padding:
-                                      const EdgeInsets.symmetric(vertical: 8),
-                                  child: Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      _buildHeroStage(colors, stageGlassBg),
-                                      const SizedBox(height: 26),
-                                      _buildEditorialHeadline(colors),
-                                      const SizedBox(height: 28),
-                                      _buildCrystalButtons(
-                                        colors: colors,
-                                        glassBorder: glassBorder,
-                                        pillGlassBg: pillGlassBg,
-                                        cleanAccentText: cleanAccentText,
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-
-                          // 3. PIE DISCRETO
-                          _buildFooter(colors),
-                        ],
-                      ),
+              EntryLayout(
+                header: _buildHeader(colors),
+                body: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _buildHeroStage(colors, stageGlassBg),
+                    SizedBox(height: compact ? 14 : 26),
+                    MediaQuery.withClampedTextScaling(
+                      maxScaleFactor: 1.3,
+                      child: _buildEditorialHeadline(colors, compact),
                     ),
-                  ),
+                    SizedBox(height: compact ? 16 : 28),
+                    _buildCrystalButtons(
+                      colors: colors,
+                      glassBorder: glassBorder,
+                      pillGlassBg: pillGlassBg,
+                      cleanAccentText: cleanAccentText,
+                    ),
+                  ],
                 ),
+                footer: _buildFooter(colors),
               ),
             ],
           ),
@@ -393,8 +393,11 @@ void _handleLogin() {
   // 1. CABECERA NEO-SWISS
   // ===========================================================================
   Widget _buildHeader(AppColors colors) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+    return Wrap(
+      alignment: WrapAlignment.spaceBetween,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 12,
+      runSpacing: 10,
       children: [
         // Logo KADIR + Wordmark
         Row(
@@ -406,11 +409,13 @@ void _handleLogin() {
               colors: colors,
               animation: _ambientController,
             ),
-            const SizedBox(width: 11),
-            CustomPaint(
-              size: const Size(110, 17),
-              painter: _KadirWordmarkPainter(colors: colors),
-            ),
+            if (MediaQuery.sizeOf(context).width >= 380) ...[
+              const SizedBox(width: 11),
+              CustomPaint(
+                size: const Size(110, 17),
+                painter: _KadirWordmarkPainter(colors: colors),
+              ),
+            ],
           ],
         ),
 
@@ -426,36 +431,46 @@ void _handleLogin() {
                 borderRadius: BorderRadius.circular(999),
                 border: Border.all(color: colors.glassSpecularBorder, width: 1),
               ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: KadirPaletteMode.values.map((p) {
-                  final isSelected = _mode == p;
-                  final pTokens = AppColors.fromMode(p);
-                  return GestureDetector(
-                    onTap: () => setState(() => _mode = p),
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 240),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 5,
-                      ),
-                      decoration: BoxDecoration(
-                        color: isSelected ? colors.primary : Colors.transparent,
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      child: Text(
-                        pTokens.name,
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: KadirPaletteMode.values.map((p) {
+                    final isSelected = _mode == p;
+                    final pTokens = AppColors.fromMode(p);
+                    return GestureDetector(
+                      onTap: () {
+                        setState(() => _mode = p);
+                        KadirPaletteChanged(p).dispatch(context);
+                      },
+                      child: AnimatedContainer(
+                        duration: MediaQuery.disableAnimationsOf(context)
+                            ? Duration.zero
+                            : const Duration(milliseconds: 240),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 5,
+                        ),
+                        decoration: BoxDecoration(
                           color: isSelected
-                              ? colors.primaryText
-                              : _alpha(colors.textMain, 0.72),
+                              ? colors.primary
+                              : Colors.transparent,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          pTokens.name,
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: isSelected
+                                ? colors.primaryText
+                                : _alpha(colors.textMain, 0.72),
+                          ),
                         ),
                       ),
-                    ),
-                  );
-                }).toList(),
+                    );
+                  }).toList(),
+                ),
               ),
             ),
           ),
@@ -474,14 +489,8 @@ void _handleLogin() {
             _alpha(const Color(0xFF0A0F1C), 0.68),
           ]
         : _mode == KadirPaletteMode.prisma
-            ? [
-                _alpha(const Color(0xFFFFEAE2), 0.52),
-                _alpha(Colors.white, 0.66),
-              ]
-            : [
-                _alpha(const Color(0xFFE1F6F5), 0.52),
-                _alpha(Colors.white, 0.66),
-              ];
+        ? [_alpha(const Color(0xFFFFEAE2), 0.52), _alpha(Colors.white, 0.66)]
+        : [_alpha(const Color(0xFFE1F6F5), 0.52), _alpha(Colors.white, 0.66)];
 
     return ClipRRect(
       borderRadius: BorderRadius.circular(32),
@@ -489,14 +498,11 @@ void _handleLogin() {
         filter: ImageFilter.blur(sigmaX: 34, sigmaY: 34),
         child: Container(
           width: double.infinity,
-          height: 248,
+          height: MediaQuery.sizeOf(context).height < 700 ? 190 : 264,
           decoration: BoxDecoration(
             color: stageGlassBg,
             borderRadius: BorderRadius.circular(32),
-            border: Border.all(
-              color: colors.glassSpecularBorder,
-              width: 1.2,
-            ),
+            border: Border.all(color: colors.glassSpecularBorder, width: 1.2),
             gradient: RadialGradient(
               center: Alignment.center,
               radius: 0.85,
@@ -550,8 +556,9 @@ void _handleLogin() {
                             angle: angleCw,
                             child: Container(
                               width: 218,
-                              height:
-                                  _mode == KadirPaletteMode.orbita ? 148 : 218,
+                              height: _mode == KadirPaletteMode.orbita
+                                  ? 148
+                                  : 218,
                               decoration: BoxDecoration(
                                 borderRadius: BorderRadius.circular(220),
                                 border: Border.all(
@@ -591,17 +598,22 @@ void _handleLogin() {
                   ..._kSatelliteNodes.map((node) {
                     final isSelected = _activeNodeId == node.id;
                     return Positioned(
-                      left: stageW * node.x - 56,
-                      top: stageH * node.y - 14,
+                      left: (stageW * node.x - 60).clamp(
+                        0.0,
+                        math.max(0.0, stageW - 120),
+                      ),
+                      top: stageH * node.y - 19,
                       child: SizedBox(
-                        width: 112,
-                        height: 28,
+                        width: 120,
+                        height: 38,
                         child: Center(
                           child: GestureDetector(
                             onTap: () =>
                                 setState(() => _activeNodeId = node.id),
                             child: AnimatedContainer(
-                              duration: const Duration(milliseconds: 260),
+                              duration: MediaQuery.disableAnimationsOf(context)
+                                  ? Duration.zero
+                                  : const Duration(milliseconds: 260),
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 10,
                                 vertical: 4,
@@ -610,8 +622,8 @@ void _handleLogin() {
                                 color: isSelected
                                     ? colors.primary
                                     : colors.isDark
-                                        ? _alpha(const Color(0xFF101726), 0.72)
-                                        : _alpha(Colors.white, 0.78),
+                                    ? _alpha(const Color(0xFF101726), 0.72)
+                                    : _alpha(Colors.white, 0.78),
                                 borderRadius: BorderRadius.circular(999),
                                 border: Border.all(
                                   color: isSelected
@@ -629,32 +641,35 @@ void _handleLogin() {
                                   ),
                                 ],
                               ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Text(
-                                    isSelected ? '✦' : '◇',
-                                    style: TextStyle(
-                                      fontSize: 8.5,
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      isSelected
+                                          ? Icons.auto_awesome
+                                          : Icons.diamond_outlined,
+                                      size: 10,
                                       color: isSelected
                                           ? colors.primaryText
-                                          : _alpha(colors.textMain, 0.75),
+                                          : colors.textMuted,
                                     ),
-                                  ),
-                                  const SizedBox(width: 4),
-                                  Text(
-                                    node.label,
-                                    style: TextStyle(
-                                      fontFamily: 'monospace',
-                                      fontSize: 9.2,
-                                      fontWeight: FontWeight.w700,
-                                      letterSpacing: 1.4,
-                                      color: isSelected
-                                          ? colors.primaryText
-                                          : colors.textMain,
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      node.label,
+                                      style: TextStyle(
+                                        fontFamily: 'monospace',
+                                        fontSize: 9.2,
+                                        fontWeight: FontWeight.w700,
+                                        letterSpacing: 1.4,
+                                        color: isSelected
+                                            ? colors.primaryText
+                                            : colors.textMain,
+                                      ),
                                     ),
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
                             ),
                           ),
@@ -669,7 +684,7 @@ void _handleLogin() {
                     child: BackdropFilter(
                       filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
                       child: Container(
-                        padding: const EdgeInsets.all(16),
+                        padding: EdgeInsets.all(stageH < 215 ? 8 : 16),
                         decoration: BoxDecoration(
                           color: colors.isDark
                               ? _alpha(const Color(0xFF0A101E), 0.66)
@@ -712,7 +727,7 @@ void _handleLogin() {
                               ),
                             ),
                             _KadirIsometricMark(
-                              size: 78,
+                              size: stageH < 215 ? 46 : 78,
                               mode: _mode,
                               colors: colors,
                               animation: _ambientController,
@@ -734,71 +749,67 @@ void _handleLogin() {
   // ===========================================================================
   // 3. BLOQUE TIPOGRÁFICO DE VANGUARDIA
   // ===========================================================================
-  Widget _buildEditorialHeadline(AppColors colors) {
+  Widget _buildEditorialHeadline(AppColors colors, bool compact) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        // Cabezal Arquitectónico "WELCOME" con Geometría de Diamante
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            CustomPaint(
-              size: const Size(12, 12),
-              painter: _FourPointStarPainter(color: colors.primary),
-            ),
-            const SizedBox(width: 6),
-            Container(
-              width: 24,
-              height: 1.5,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(99),
-                gradient: LinearGradient(
-                  colors: [colors.primary, Colors.transparent],
+        if (!compact) ...[
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              CustomPaint(
+                size: const Size(12, 12),
+                painter: _FourPointStarPainter(color: colors.primary),
+              ),
+              const SizedBox(width: 6),
+              Container(
+                width: 24,
+                height: 1.5,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(99),
+                  gradient: LinearGradient(
+                    colors: [colors.primary, Colors.transparent],
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(width: 10),
-            ShaderMask(
-              shaderCallback: (bounds) => LinearGradient(
-                colors: [
-                  colors.textMain,
-                  colors.primary,
-                  colors.secondary,
-                ],
-                stops: const [0.0, 0.55, 1.0],
-              ).createShader(bounds),
-              child: const Text(
-                'WELCOME',
-                style: TextStyle(
-                  fontFamily: 'monospace',
-                  fontSize: 11,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 4.8,
-                  color: Colors.white,
+              const SizedBox(width: 10),
+              ShaderMask(
+                shaderCallback: (bounds) => LinearGradient(
+                  colors: [colors.textMain, colors.primary, colors.secondary],
+                  stops: const [0.0, 0.55, 1.0],
+                ).createShader(bounds),
+                child: const Text(
+                  'BIENVENIDO',
+                  style: TextStyle(
+                    fontFamily: 'monospace',
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 3.2,
+                    color: Colors.white,
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(width: 10),
-            Container(
-              width: 24,
-              height: 1.5,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(99),
-                gradient: LinearGradient(
-                  colors: [Colors.transparent, colors.secondary],
+              const SizedBox(width: 10),
+              Container(
+                width: 24,
+                height: 1.5,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(99),
+                  gradient: LinearGradient(
+                    colors: [Colors.transparent, colors.secondary],
+                  ),
                 ),
               ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 14),
+            ],
+          ),
+          const SizedBox(height: 14),
+        ],
 
         // Línea 1: "¿Listo para cambiar"
-        RichText(
-          textAlign: TextAlign.center,
-          text: TextSpan(
+        Text.rich(
+          TextSpan(
             style: TextStyle(
-              fontSize: 34,
+              fontSize: compact ? 26 : 34,
               height: 1.10,
               color: colors.textMain,
               letterSpacing: -0.8,
@@ -828,6 +839,7 @@ void _handleLogin() {
               ),
             ],
           ),
+          textAlign: TextAlign.center,
         ),
         const SizedBox(height: 2),
 
@@ -844,19 +856,15 @@ void _handleLogin() {
                   shaderCallback: (bounds) => LinearGradient(
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
-                    colors: [
-                      colors.secondary,
-                      colors.primary,
-                      colors.accent,
-                    ],
+                    colors: [colors.secondary, colors.primary, colors.accent],
                     stops: const [0.0, 0.60, 1.0],
                   ).createShader(bounds),
-                  child: const Text(
+                  child: Text(
                     'tu forma',
                     style: TextStyle(
                       fontFamily: 'Georgia',
                       fontStyle: FontStyle.italic,
-                      fontSize: 37,
+                      fontSize: compact ? 27 : 37,
                       fontWeight: FontWeight.w600,
                       height: 1.05,
                       color: Colors.white,
@@ -865,7 +873,7 @@ void _handleLogin() {
                 ),
                 const SizedBox(height: 2),
                 CustomPaint(
-                  size: const Size(138, 7),
+                  size: Size(compact ? 105 : 138, 7),
                   painter: _CrystalUnderlinePainter(
                     primary: colors.primary,
                     accent: colors.accent,
@@ -875,17 +883,13 @@ void _handleLogin() {
             ),
             ShaderMask(
               shaderCallback: (bounds) => LinearGradient(
-                colors: [
-                  colors.textMain,
-                  colors.primary,
-                  colors.secondary,
-                ],
+                colors: [colors.textMain, colors.primary, colors.secondary],
                 stops: const [0.10, 0.65, 1.0],
               ).createShader(bounds),
-              child: const Text(
+              child: Text(
                 'de aprender?',
                 style: TextStyle(
-                  fontSize: 34,
+                  fontSize: compact ? 26 : 34,
                   fontWeight: FontWeight.w800,
                   height: 1.10,
                   letterSpacing: -1.1,
@@ -918,7 +922,7 @@ void _handleLogin() {
             child: BackdropFilter(
               filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
               child: Container(
-                height: 56,
+                constraints: const BoxConstraints(minHeight: 56),
                 width: double.infinity,
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(20),
@@ -973,19 +977,24 @@ void _handleLogin() {
 
                     // Contenido del botón primario
                     Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 24),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 20,
+                        vertical: 10,
+                      ),
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Text(
-                            'EMPEZAR AHORA',
-                            style: TextStyle(
-                              fontSize: 14.5,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: 1.7,
-                              color: colors.isDark
-                                  ? colors.textMain
-                                  : const Color(0xFF3B1D7A),
+                          Flexible(
+                            child: Text(
+                              'EMPEZAR AHORA',
+                              style: TextStyle(
+                                fontSize: 14.5,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 1.7,
+                                color: colors.isDark
+                                    ? colors.textMain
+                                    : const Color(0xFF3B1D7A),
+                              ),
                             ),
                           ),
                           Container(
@@ -1021,7 +1030,7 @@ void _handleLogin() {
             child: BackdropFilter(
               filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
               child: Container(
-                height: 50,
+                constraints: const BoxConstraints(minHeight: 50),
                 width: double.infinity,
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(18),
@@ -1076,6 +1085,7 @@ void _handleLogin() {
                     ),
                     Text(
                       'Ya tengo una cuenta',
+                      textAlign: TextAlign.center,
                       style: TextStyle(
                         fontSize: 13.5,
                         fontWeight: FontWeight.w700,
@@ -1096,15 +1106,15 @@ void _handleLogin() {
   // ===========================================================================
   // 5. PIE DISCRETO
   // ===========================================================================
-    Widget _buildFooter(AppColors colors) {
+  Widget _buildFooter(AppColors colors) {
     return GestureDetector(
       onTap: _handleSelectTheme,
       child: Padding(
-        padding: const EdgeInsets.only(top: 4),
+        padding: const EdgeInsets.symmetric(vertical: 10),
         child: FittedBox(
           fit: BoxFit.scaleDown,
           child: Text(
-            'Personalizar atmósfera visual · Aurora / Órbita / Prisma',
+            'Personalizar apariencia',
             maxLines: 1,
             textAlign: TextAlign.center,
             style: TextStyle(
@@ -1183,8 +1193,8 @@ class _KadirIsometricPainter extends CustomPainter {
     final bgEnd = mode == KadirPaletteMode.orbita
         ? const Color(0xFF050811)
         : mode == KadirPaletteMode.prisma
-            ? const Color(0xFFFFE6DC)
-            : const Color(0xFFDFF4F7);
+        ? const Color(0xFFFFE6DC)
+        : const Color(0xFFDFF4F7);
 
     final bgPaint = Paint()
       ..shader = LinearGradient(
@@ -1207,8 +1217,7 @@ class _KadirIsometricPainter extends CustomPainter {
     canvas.drawCircle(
       const Offset(32, 32),
       20 * breathe,
-      Paint()
-        ..color = _alpha(colors.primary, colors.isDark ? 0.24 : 0.14),
+      Paint()..color = _alpha(colors.primary, colors.isDark ? 0.24 : 0.14),
     );
 
     // 3. Placa hexagonal interna
@@ -1309,10 +1318,7 @@ class _KadirIsometricPainter extends CustomPainter {
       botWing,
       Paint()
         ..shader = LinearGradient(
-          colors: [
-            _alpha(colors.accent, 0.96),
-            _alpha(colors.primary, 0.86),
-          ],
+          colors: [_alpha(colors.accent, 0.96), _alpha(colors.primary, 0.86)],
         ).createShader(const Rect.fromLTWH(23, 28, 28, 23)),
     );
 
@@ -1331,10 +1337,7 @@ class _KadirIsometricPainter extends CustomPainter {
       ..lineTo(26, 36)
       ..lineTo(22, 32)
       ..close();
-    canvas.drawPath(
-      coreInner,
-      Paint()..color = _alpha(colors.primary, 0.88),
-    );
+    canvas.drawPath(coreInner, Paint()..color = _alpha(colors.primary, 0.88));
 
     canvas.restore();
   }

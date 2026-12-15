@@ -1,8 +1,10 @@
 import 'dart:math' as math;
 import 'dart:ui';
+
 import 'package:flutter/material.dart';
 
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/widgets/kadir_motion.dart';
 import '../../data/auth_service.dart';
 import 'register_screen.dart';
 
@@ -52,13 +54,13 @@ class _KadirLoginScreenState extends State<KadirLoginScreen>
   void initState() {
     super.initState();
     if (widget.initialIdentifier != null &&
-    widget.initialIdentifier!.isNotEmpty) {
-  _userController.text = widget.initialIdentifier!;
-}
+        widget.initialIdentifier!.isNotEmpty) {
+      _userController.text = widget.initialIdentifier!;
+    }
     _ambientController = AnimationController(
       vsync: this,
       duration: const Duration(seconds: 9),
-    )..repeat(reverse: true);
+    );
 
     _userFocus.addListener(_onFocusChange);
     _passwordFocus.addListener(_onFocusChange);
@@ -66,6 +68,12 @@ class _KadirLoginScreenState extends State<KadirLoginScreen>
 
   void _onFocusChange() {
     if (mounted) setState(() {});
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    syncAmbientMotion(context, _ambientController, reverse: true);
   }
 
   @override
@@ -93,6 +101,7 @@ class _KadirLoginScreenState extends State<KadirLoginScreen>
   }
 
   Future<void> _procesarInicioSesion() async {
+    if (_isSubmitting) return;
     FocusScope.of(context).unfocus();
 
     final usuarioIngresado = _userController.text.trim();
@@ -138,54 +147,57 @@ class _KadirLoginScreenState extends State<KadirLoginScreen>
       if (!mounted) return;
 
       widget.onLoginSuccess?.call();
-    } catch (_) {
+    } catch (error) {
       if (!mounted) return;
       setState(() {
         _isSubmitting = false;
-        _mensajeResultado = 'Sin conexión con el servidor de KADIR.';
+        _mensajeResultado = error is AuthException
+            ? error.message
+            : 'Sin conexión con el servidor de KADIR.';
         _tipoMensaje = _FeedbackType.error;
       });
     }
   }
 
   Future<void> _handleGoogleTap() async {
-  if (_isSubmitting) return;
-  FocusScope.of(context).unfocus();
+    if (_isSubmitting) return;
+    FocusScope.of(context).unfocus();
 
-  if (widget.onGoogleContinue != null) {
-    widget.onGoogleContinue!();
-    return;
-  }
-
-  setState(() {
-    _isSubmitting = true;
-    _mensajeResultado = '';
-    _tipoMensaje = _FeedbackType.none;
-  });
-
-  try {
-    await AuthService().signInWithGoogle();
-    if (!mounted) return;
+    if (widget.onGoogleContinue != null) {
+      widget.onGoogleContinue!();
+      return;
+    }
 
     setState(() {
-      _isSubmitting = false;
-      _mensajeResultado = 'Conectado con Google correctamente';
-      _tipoMensaje = _FeedbackType.success;
+      _isSubmitting = true;
+      _mensajeResultado = '';
+      _tipoMensaje = _FeedbackType.none;
     });
 
-    await Future<void>.delayed(const Duration(milliseconds: 650));
-    if (!mounted) return;
+    try {
+      await AuthService().signInWithGoogle();
+      if (!mounted) return;
 
-    widget.onLoginSuccess?.call();
-  } catch (error) {
-    if (!mounted) return;
-    setState(() {
-      _isSubmitting = false;
-      _mensajeResultado = '$error';
-      _tipoMensaje = _FeedbackType.error;
-    });
+      setState(() {
+        _isSubmitting = false;
+        _mensajeResultado = 'Conectado con Google correctamente';
+        _tipoMensaje = _FeedbackType.success;
+      });
+
+      await Future<void>.delayed(const Duration(milliseconds: 650));
+      if (!mounted) return;
+
+      widget.onLoginSuccess?.call();
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _isSubmitting = false;
+        _mensajeResultado = '$error';
+        _tipoMensaje = _FeedbackType.error;
+      });
+    }
   }
-}
+
   @override
   Widget build(BuildContext context) {
     final tokens = _KadirLoginTokens.fromMode(widget.paletteMode);
@@ -213,8 +225,9 @@ class _KadirLoginScreenState extends State<KadirLoginScreen>
           SafeArea(
             child: LayoutBuilder(
               builder: (context, constraints) {
-                final horizontalPadding =
-                    constraints.maxWidth >= 600 ? 32.0 : 20.0;
+                final horizontalPadding = constraints.maxWidth >= 600
+                    ? 32.0
+                    : 20.0;
 
                 return SingleChildScrollView(
                   physics: const ClampingScrollPhysics(),
@@ -336,11 +349,7 @@ class _KadirLoginScreenState extends State<KadirLoginScreen>
         Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(
-              Icons.auto_awesome_rounded,
-              size: 13,
-              color: tokens.primary,
-            ),
+            Icon(Icons.auto_awesome_rounded, size: 13, color: tokens.primary),
             const SizedBox(width: 7),
             Text(
               'INICIO DE SESIÓN',
@@ -354,8 +363,8 @@ class _KadirLoginScreenState extends State<KadirLoginScreen>
           ],
         ),
         const SizedBox(height: 8),
-        RichText(
-          text: TextSpan(
+        Text.rich(
+          TextSpan(
             style: TextStyle(
               fontSize: 31,
               height: 1.14,
@@ -626,11 +635,7 @@ class _KadirLoginScreenState extends State<KadirLoginScreen>
             fontWeight: FontWeight.w400,
             color: tokens.textMuted.withAlpha(185),
           ),
-          prefixIcon: Icon(
-            prefixIcon,
-            size: 19,
-            color: tokens.primary,
-          ),
+          prefixIcon: Icon(prefixIcon, size: 19, color: tokens.primary),
           suffixIcon: suffixIcon,
           border: InputBorder.none,
           contentPadding: const EdgeInsets.symmetric(
@@ -698,7 +703,7 @@ class _KadirLoginScreenState extends State<KadirLoginScreen>
               onTap: _isSubmitting ? null : _procesarInicioSesion,
               borderRadius: BorderRadius.circular(20),
               child: Ink(
-                height: 54,
+                padding: const EdgeInsets.symmetric(vertical: 1),
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
                     begin: Alignment.topLeft,
@@ -709,6 +714,7 @@ class _KadirLoginScreenState extends State<KadirLoginScreen>
                   border: Border.all(color: tokens.glassBorder, width: 1.3),
                 ),
                 child: Stack(
+                  alignment: Alignment.center,
                   children: [
                     // Arista superior especular
                     Positioned(
@@ -726,17 +732,22 @@ class _KadirLoginScreenState extends State<KadirLoginScreen>
                       ),
                     ),
                     Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 22),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 20,
+                        vertical: 10,
+                      ),
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Text(
-                            _isSubmitting ? 'VALIDANDO...' : 'INICIAR SESIÓN',
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: 1.6,
-                              color: tokens.ctaText,
+                          Flexible(
+                            child: Text(
+                              _isSubmitting ? 'VALIDANDO...' : 'INICIAR SESIÓN',
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 1.6,
+                                color: tokens.ctaText,
+                              ),
                             ),
                           ),
                           Container(
@@ -808,10 +819,7 @@ class _GlassPillSurface extends StatelessWidget {
             borderRadius: BorderRadius.circular(borderRadius),
             side: BorderSide(color: tokens.glassBorder, width: 1.1),
           ),
-          child: Padding(
-            padding: padding,
-            child: child,
-          ),
+          child: Padding(padding: padding, child: child),
         ),
       ),
     );
@@ -825,10 +833,7 @@ class _KadirLoginAtmosphere extends StatelessWidget {
   final _KadirLoginTokens tokens;
   final double progress;
 
-  const _KadirLoginAtmosphere({
-    required this.tokens,
-    required this.progress,
-  });
+  const _KadirLoginAtmosphere({required this.tokens, required this.progress});
 
   @override
   Widget build(BuildContext context) {
@@ -876,10 +881,7 @@ class _KadirLoginAtmosphere extends StatelessWidget {
                   height: 300 + (progress * 18),
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    border: Border.all(
-                      color: tokens.halo1Border,
-                      width: 1.4,
-                    ),
+                    border: Border.all(color: tokens.halo1Border, width: 1.4),
                   ),
                 ),
                 Container(
@@ -887,10 +889,7 @@ class _KadirLoginAtmosphere extends StatelessWidget {
                   height: 245 + ((1 - progress) * 20),
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    border: Border.all(
-                      color: tokens.halo2Border,
-                      width: 1.2,
-                    ),
+                    border: Border.all(color: tokens.halo2Border, width: 1.2),
                   ),
                 ),
               ],
@@ -945,11 +944,7 @@ class _SoftOrb extends StatelessWidget {
       decoration: BoxDecoration(
         shape: BoxShape.circle,
         gradient: RadialGradient(
-          colors: [
-            innerColor,
-            outerColor,
-            outerColor.withAlpha(0),
-          ],
+          colors: [innerColor, outerColor, outerColor.withAlpha(0)],
           stops: const [0.0, 0.52, 1.0],
         ),
       ),

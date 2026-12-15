@@ -98,6 +98,7 @@ class LoginSerializer(serializers.Serializer):
 
 class RefreshSerializer(serializers.Serializer):
     refresh = serializers.CharField()
+    renovacion_id = serializers.RegexField(r'^[0-9a-f]{32}$', required=False)
 
 
 class UsuarioPerfilSerializer(serializers.ModelSerializer):

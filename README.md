@@ -75,6 +75,14 @@ sudo systemctl restart kadir
 systemctl is-active kadir nginx postgresql
 ```
 
+### Sesiones en Android
+
+Desde la APK 1.0.4, el registro y el ingreso con contraseña o Google guardan la credencial de renovación en el almacenamiento cifrado de Android. La contraseña, el perfil y el JWT de acceso no se escriben en ese registro. Tras actualizar desde una versión anterior hay que entrar una vez.
+
+Al abrir la app, KADIR comprueba la sesión durante la pantalla de carga. Si falta conexión, permite reintentar o cerrar sesión. Si una petición recibe un 401, la app renueva el acceso y repite esa petición una vez. El servidor conserva el plazo de 12 horas para el acceso.
+
+La renovación automática del plazo de 30 días requiere desplegar también el código actualizado de `apps.users`. No requiere migraciones nuevas. Con `renovacion_id`, cada renovación válida entrega otro refresh y extiende el vencimiento de la misma sesión. Si se pierde la respuesta, repetir la misma operación recupera ese refresh sin extender el plazo de nuevo. La app también admite la respuesta del servidor anterior, cuyo vencimiento sigue fijo en 30 días desde el ingreso.
+
 El cierre de sesión invalida el acceso y la renovación del dispositivo mediante `django_session`. Programa la limpieza de sesiones vencidas con `venv/bin/python -B manage.py clearsessions`. Si se corta la red al cerrar, la app limpia las credenciales locales y avisa si el servidor no confirmó la revocación.
 
 ## APK para el piloto

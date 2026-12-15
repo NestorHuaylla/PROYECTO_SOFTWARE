@@ -1,11 +1,9 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-
-import '../../data/learning_api.dart';
-
 import 'package:flutter/services.dart';
 
+import '../../../../core/widgets/screen_transitions.dart';
 import '../../../analogies/data/api_tutor.dart';
 import '../../../analogies/presentation/tutor_session.dart';
 import '../../../auth/data/auth_service.dart';
@@ -14,6 +12,7 @@ import '../../../arena/presentation/arena_screen.dart';
 import '../../../games/domain/game.dart';
 import '../../../settings/presentation/screens/theme_customization_screen.dart';
 import '../../../welcome/presentation/screens/welcome_screen.dart';
+import '../../data/learning_api.dart';
 import 'home_screen.dart';
 import 'modes_screen.dart';
 import 'practice_screen.dart';
@@ -38,17 +37,18 @@ class KadirShellScreen extends StatefulWidget {
 class _KadirShellScreenState extends State<KadirShellScreen> {
   final List<_KadirSubView> _navStack = <_KadirSubView>[_KadirSubView.home];
 
+  bool _backwards = false;
   late KadirPaletteMode _paletteMode;
   KadirMascotId _mascotId = KadirMascotId.lumi;
   String _favoriteUniverse = 'Minecraft';
   GameChoice? _favoriteGame;
   bool _changedUniverse = false;
-  late final _token = AuthService.accessToken;
-  late final LearningApi? _api = _token == null
+  final _generation = AuthService.generation;
+  String? _token() =>
+      _generation == AuthService.generation ? AuthService.accessToken : null;
+  late final LearningApi? _api = _token() == null
       ? null
-      : LearningApi(
-          accessToken: () => _token == AuthService.accessToken ? _token : null,
-        );
+      : LearningApi(accessToken: _token);
   Course? _course;
   String? _syncError;
   int? _nextLevel;
@@ -60,11 +60,11 @@ class _KadirShellScreenState extends State<KadirShellScreen> {
 
   void _queueWrite(Future<void> Function() write, String failure) {
     _writes = _writes.then((_) async {
-      if (_token == null || _token != AuthService.accessToken) return;
+      if (_token() == null) return;
       try {
         await write();
       } catch (_) {
-        if (!mounted || _token != AuthService.accessToken) return;
+        if (!mounted || _token() == null) return;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(failure),
@@ -211,7 +211,7 @@ class _KadirShellScreenState extends State<KadirShellScreen> {
       ? null
       : ApiTutor(
           endpoint: Uri.tryParse(_tutorUrl) ?? Uri(),
-          accessToken: () => _token == AuthService.accessToken ? _token : null,
+          accessToken: _token,
         );
   final _tutorSessions = <String, TutorSession>{};
   final Set<String> _completedTopicIds = <String>{};
@@ -229,12 +229,30 @@ class _KadirShellScreenState extends State<KadirShellScreen> {
   void initState() {
     super.initState();
     _paletteMode = widget.initialPalette;
+    AuthService.expired.addListener(_onSessionExpired);
     _hydrateUser(AuthService.currentUser);
     _loadCourse();
     _refreshProfileFromBackend();
   }
 
+  @override
+  void dispose() {
+    AuthService.expired.removeListener(_onSessionExpired);
+    super.dispose();
+  }
+
+  void _onSessionExpired() {
+    if (!mounted || _generation == AuthService.generation) return;
+    _showWelcome();
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Tu sesión terminó. Vuelve a iniciar sesión.'),
+      ),
+    );
+  }
+
   Future<void> _refreshProfileFromBackend() async {
+    if (_token() == null) return;
     try {
       final request = ++_profileRequest;
       final fresh = await AuthService().fetchMe();
@@ -304,10 +322,11 @@ class _KadirShellScreenState extends State<KadirShellScreen> {
     }
   }
 
-  void _navigateTo(_KadirSubView target) {
+  void _navigateTo(_KadirSubView target, {bool backwards = false}) {
     if (_currentView == target) return;
     HapticFeedback.selectionClick();
     setState(() {
+      _backwards = backwards;
       _navStack.remove(target);
       _navStack.add(target);
     });
@@ -315,11 +334,15 @@ class _KadirShellScreenState extends State<KadirShellScreen> {
 
   void _goBack() {
     if (_navStack.length <= 1) return;
-    setState(() => _navStack.removeLast());
+    setState(() {
+      _backwards = true;
+      _navStack.removeLast();
+    });
   }
 
   void _goHome() {
     setState(() {
+      _backwards = true;
       _navStack
         ..clear()
         ..add(_KadirSubView.home);
@@ -454,28 +477,54 @@ class _KadirShellScreenState extends State<KadirShellScreen> {
   }
 
   Future<void> _openArena() async {
-    final api = ArenaApi(
-      token: () => _token == AuthService.accessToken ? _token : null,
-    );
+    final api = ArenaApi(token: _token);
     await Navigator.of(context).push<void>(
-      MaterialPageRoute(builder: (_) => ArenaScreen(api: api, paletteMode: _paletteMode)),
+      MaterialPageRoute(
+        builder: (_) => ArenaScreen(api: api, paletteMode: _paletteMode),
+      ),
     );
     if (mounted) await _refreshProfileFromBackend();
   }
 
-  Future<void> _handleLogout() async {
-    final messenger = ScaffoldMessenger.of(context);
-    final cierre = AuthService.logout();
+  void _showWelcome() {
     Navigator.of(context).pushAndRemoveUntil(
       MaterialPageRoute(
         builder: (_) => WelcomeScreen(initialPalette: _paletteMode),
       ),
       (route) => false,
     );
-    if (!await cierre && messenger.mounted && AuthService.accessToken == null) {
-      messenger.showSnackBar(const SnackBar(
-        content: Text('Saliste de este dispositivo. El servidor no pudo confirmar el cierre.'),
-      ));
+  }
+
+  Future<void> _handleLogout() async {
+    final messenger = ScaffoldMessenger.of(context);
+    final cierre = AuthService.logout();
+    _showWelcome();
+    try {
+      if (await cierre ||
+          !messenger.mounted ||
+          AuthService.accessToken != null) {
+        return;
+      }
+    } catch (_) {
+      if (messenger.mounted) {
+        messenger.showSnackBar(
+          const SnackBar(
+            content: Text(
+              'No se pudo borrar la sesión guardada en este dispositivo.',
+            ),
+          ),
+        );
+      }
+      return;
+    }
+    if (messenger.mounted) {
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Saliste de este dispositivo. El servidor no pudo confirmar el cierre.',
+          ),
+        ),
+      );
     }
   }
 
@@ -498,11 +547,12 @@ class _KadirShellScreenState extends State<KadirShellScreen> {
             _goBack();
           }
         },
-        child: AnimatedSwitcher(
-          duration: const Duration(milliseconds: 260),
-          switchInCurve: Curves.easeOutCubic,
-          switchOutCurve: Curves.easeInCubic,
-          child: _buildActiveScreen(),
+        child: ColoredBox(
+          color: KadirPalette.fromMode(_paletteMode).bgMain,
+          child: KadirScreenSwitcher(
+            backwards: _backwards,
+            child: _buildActiveScreen(),
+          ),
         ),
       ),
     );
@@ -569,7 +619,8 @@ class _KadirShellScreenState extends State<KadirShellScreen> {
           onTopicSelected: _handleTopicSelected,
           onTopicCompleted: _handleTopicCompleted,
           onSaveAccordion: _handleSaveAccordion,
-          onBackToModes: () => _navigateTo(_KadirSubView.modes),
+          onBackToModes: () =>
+              _navigateTo(_KadirSubView.modes, backwards: true),
           onBackToHome: _goHome,
           onOpenProgress: () => _navigateTo(_KadirSubView.progress),
           onOpenProfile: () => _navigateTo(_KadirSubView.profile),
@@ -623,7 +674,10 @@ class _KadirShellScreenState extends State<KadirShellScreen> {
           onChangeMascot: (id) => setState(() => _mascotId = id),
           onChangeUniverse: _changeUniverse,
           onChangeGame: (game) => _changeUniverse(game.label, game: game),
-          onChangePalette: (mode) => setState(() => _paletteMode = mode),
+          onChangePalette: (mode) {
+            setState(() => _paletteMode = mode);
+            KadirPaletteChanged(mode).dispatch(context);
+          },
           onOpenThemeSelector: _handleOpenThemeSelector,
           onLogout: _handleLogout,
           onBackToHome: _goHome,

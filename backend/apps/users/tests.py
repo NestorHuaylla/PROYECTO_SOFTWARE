@@ -1,9 +1,13 @@
+from datetime import timedelta
 from unittest import skipUnless
 
 from django.contrib.auth.hashers import check_password
+from django.contrib.sessions.models import Session
 from django.db import connection
 from django.test import TransactionTestCase
+from django.utils import timezone
 from rest_framework.test import APIClient
+from rest_framework_simplejwt.tokens import RefreshToken
 
 from apps.gamification.models import ActividadDiariaRacha, ReglaNivel
 from .models import PerfilEstudiante, Usuario, ZonaLogica
@@ -95,6 +99,37 @@ class SesionTests(TransactionTestCase):
             self.assertEqual(self.post('logout', {'refresh': self.tokens['refresh']}).status_code, 204)
         self.usar(self.tokens['access'])
         self.assertEqual(self.client.get('/api/users/me/').status_code, 401)
+
+    def test_renovacion_persistente_y_reintento_tras_perder_la_respuesta(self):
+        sid = RefreshToken(self.tokens['refresh'])['sid']
+        Session.objects.filter(pk=sid).update(expire_date=timezone.now() + timedelta(minutes=5))
+        intento = {'refresh': self.tokens['refresh'], 'renovacion_id': 'a' * 32}
+        respuesta = self.post('refresh', intento)
+        self.assertEqual(respuesta.status_code, 200)
+        vigente = respuesta.data['refresh']
+        self.assertNotEqual(vigente, intento['refresh'])
+        self.assertEqual(RefreshToken(vigente)['sid'], sid)
+        vencimiento = Session.objects.get(pk=sid).expire_date
+        self.assertGreater(vencimiento, timezone.now() + timedelta(days=29))
+        self.assertEqual(self.post('refresh', intento).data['refresh'], vigente)
+        self.assertEqual(Session.objects.get(pk=sid).expire_date, vencimiento)
+        self.assertEqual(self.post('refresh', dict(intento, renovacion_id='b' * 32)).status_code, 401)
+        self.assertEqual(self.post('refresh', {'refresh': intento['refresh']}).status_code, 401)
+        siguiente = self.post('refresh', {'refresh': vigente, 'renovacion_id': 'b' * 32})
+        self.assertEqual(siguiente.status_code, 200)
+        self.assertEqual(self.post('refresh', intento).status_code, 401)
+        self.assertEqual(self.post('logout', {'refresh': vigente}).status_code, 204)
+        self.assertEqual(self.post('refresh', {'refresh': siguiente.data['refresh']}).status_code, 401)
+        self.usar(siguiente.data['access'])
+        self.assertEqual(self.client.get('/api/users/me/').status_code, 401)
+
+    def test_renovar_no_reactiva_una_cuenta_inactiva_ni_una_sesion_vencida(self):
+        intento = {'refresh': self.tokens['refresh'], 'renovacion_id': 'c' * 32}
+        Usuario.objects.update(esta_activo=False)
+        self.assertEqual(self.post('refresh', intento).status_code, 401)
+        Usuario.objects.update(esta_activo=True)
+        Session.objects.update(expire_date=timezone.now() - timedelta(seconds=1))
+        self.assertEqual(self.post('refresh', intento).status_code, 401)
 
     def test_perfil_y_permisos(self):
         self.assertEqual(self.client.post('/api/exercises/submit/', {}).status_code, 401)
