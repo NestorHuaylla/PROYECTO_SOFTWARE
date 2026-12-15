@@ -26,7 +26,7 @@ Tras reiniciar KADIR se verificaron las huellas de los 68 archivos de backend y 
 | RF03 | Dos sesiones, renovación, revocación y salida sin conexión. `apps.users.tests`, `session_test.dart` | Revocación confirmada con red. Sin red solo se confirma la salida local. |
 | RF04 | Perfil con alias, nivel, XP, racha y zona. `session_test.dart`, `apps.users.tests` | Datos verificados en API y widget. |
 | RF05 | Guardar la zona y bloquear su cambio durante la búsqueda. `apps.arena.tests` | Aprobado sin GPS. |
-| RF06 | Área y nivel en temario, reanudación. `learning_test.dart` | Doce temas por HTTPS, cuatro por área. Todos de nivel 1. Falta probar el catálogo con contenido de varios niveles. |
+| RF06 | Área, dificultad, apertura de microlecciones y recuperación del avance. `learning_test.dart` y `apps.learning.test_progress` | Pruebas automatizadas aprobadas con tres niveles y dos áreas. Pendiente repetir con el catálogo del piloto y contenido revisado. |
 | RF07 | Microlecciones publicadas y ejercicios activos. `apps.learning.test_progress` | Filtro aprobado. Doce borradores esperan revisión docente. |
 | RF08 | Reenvío del mismo intento en PostgreSQL y aislamiento. `test_progress` y ensayo | Se registra una sola recompensa. |
 | RF09 | Corrección y explicación vinculada al ejercicio. `test_progress` | API verificada. Revisar pertinencia con el docente. |
@@ -47,6 +47,25 @@ Tras reiniciar KADIR se verificaron las huellas de los 68 archivos de backend y 
 | RNF07 | Participantes completan el recorrido sin ayuda | Pendiente, mínimo cinco participantes y 80 % de éxito. |
 | RNF08 | Instalación, flujo y legibilidad en dos Android | Instalación y arranque confirmados en un Samsung. Pendientes el segundo equipo y el recorrido completo en ambos. |
 | RNF09 | Instalación y pruebas reproducibles | Esquema nuevo, migraciones y dependencias probadas en entorno aislado. Falta repetir la instalación completa en un equipo limpio. |
+
+### RF06 · Exploración y selección de temas
+
+El nivel del catálogo es la dificultad que el administrador asigna al tema. Los puntos del estudiante determinan su nivel de perfil por separado. En un área con varias dificultades, el temario ofrece «Todos» y un filtro por cada nivel disponible. Si hay una sola dificultad, se indica en cada tarjeta.
+
+**Resultados del 14 de diciembre de 2026.** En [Flutter](../app/test/learning_test.dart) se usaron respuestas simuladas de la API y dos tamaños de pantalla. En el escenario de Matemática se abrió la segunda clase del nivel 2 con un ejercicio resuelto de dos. Al regresar se conservó el filtro. Tras resolver el segundo ejercicio y volver a abrir la aplicación, el temario recuperó ambos aciertos con un solo envío nuevo. Se comprobó también el cambio de catálogo con texto ampliado al 150 % en 320 × 568.
+
+En [Django](../backend/apps/learning/test_progress.py) se usó una base temporal. El catálogo excluyó un tema retirado, las clases de otro tema y una clase en borrador. Al cambiar de área y volver, la inscripción conservó un acierto de dos sin duplicar el intento. El formulario de administración rechazó niveles vacíos, cero y negativos en temas activos.
+
+La primera medición del catálogo del piloto registró 12 temas de nivel 1. La consulta posterior agotó el tiempo de conexión. Los resultados con datos de prueba no acreditan que haya contenido de varios niveles publicado en el piloto.
+
+Para comprobar el recorrido en el piloto, usa una cuenta de ensayo y contenido aprobado. Anota la versión de la APK, el dispositivo, la fecha y la red.
+
+1. Elige un área con temas de al menos dos niveles. Filtra por uno de ellos, comprueba los títulos y vuelve a «Todos». El filtro por sí solo debe dejar el avance intacto.
+2. Toca un tema con dos microlecciones publicadas y ejercicios activos. Comprueba que se abre la clase del tema elegido y que los borradores no aparecen. Resuelve correctamente el primer ejercicio y anota el avance.
+3. Vuelve con «Temario» o con Atrás de Android. Comprueba el filtro y el avance. Entra en otro tema de otra área y regresa al primero. Debe abrirse la primera actividad pendiente, sin sumar otra vez los puntos.
+4. Cierra y vuelve a abrir la aplicación. Confirma el progreso de cada tema en la misma cuenta. Guarda capturas del temario filtrado, de la clase y del avance recuperado. Registra cualquier diferencia con el resultado esperado.
+
+La guía local «Practicar sin guardar» no acredita este recorrido. La validación en el piloto requiere clases publicadas en el servidor.
 
 ## Evidencia de la versión 1.0.1
 

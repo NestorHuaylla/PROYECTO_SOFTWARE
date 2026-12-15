@@ -114,12 +114,53 @@ class ProgresoTests(TransactionTestCase):
         self.assertEqual(self.client.get(path).data['ejercicios'], [])
         self.assertEqual(self.submit().status_code, 404)
 
-    def test_tema_activo_requiere_un_area_que_flutter_pueda_mostrar(self):
+    def test_rf06_explorar_niveles_y_retomar_sin_perder_el_avance(self):
+        area = 'logicoMatematico'
+        self.topic.area_curricular = area
+        self.topic.nivel_dificultad = 2
+        self.topic.save()
+        basico = Tema.objects.create(nombre='Sumas', area_curricular=area, nivel_dificultad=1)
+        ciencias = Tema.objects.create(nombre='Fuerzas', area_curricular='ciencias', nivel_dificultad=3)
+        Tema.objects.create(nombre='Retirado', area_curricular=area, nivel_dificultad=2, activo=False)
+        self.lesson.orden_secuencia = 1
+        self.lesson.save()
+        segunda = Microleccion.objects.create(id_tema=self.topic, titulo='Práctica', orden_secuencia=2)
+        pendiente = Ejercicio.objects.create(id_microleccion=segunda, enunciado='Mitad de ocho',
+                                             solucion_correcta='4')
+        Microleccion.objects.create(id_tema=self.topic, titulo='Borrador', publicada=False)
+        Microleccion.objects.create(id_tema=ciencias, titulo='Dinámica')
+
+        catalogo = self.client.get(self.root+'progreso/').data['temas']
+        self.assertEqual([(t['id_tema'], t['area_curricular'], t['nivel_dificultad'],
+                           t['total_microlecciones']) for t in catalogo], [
+            (basico.pk, area, 1, 0), (self.topic.pk, area, 2, 2), (ciencias.pk, 'ciencias', 3, 1),
+        ])
+        clases = self.client.get(self.root+f'temas/{self.topic.pk}/microlecciones/').data
+        self.assertEqual([c['ejercicios_ids'] for c in clases], [[self.exercise.pk], [pendiente.pk]])
+        self.assertEqual(self.submit().status_code, 201)
+        path = self.root+'inscripciones/'
+        otra = self.client.post(path, {'id_tema': ciencias.pk})
+        self.assertEqual(otra.data['resueltos'], [])
+        volver = self.client.post(path, {'id_tema': self.topic.pk})
+        self.assertEqual(volver.status_code, 200)
+        self.assertEqual(volver.data['resueltos'], [self.exercise.pk])
+        self.assertEqual(volver.data['ejercicios_totales_tema'], 2)
+        self.assertFalse(volver.data['completado'])
+        progreso = self.client.get(self.root+'progreso/').data['inscripciones']
+        self.assertEqual(progreso[0]['id_tema'], self.topic.pk)
+        self.assertEqual(progreso[0]['ejercicios_completados'], 1)
+        self.assertEqual(IntentoEjercicio.objects.count(), 1)
+
+    def test_tema_activo_requiere_un_area_y_nivel_que_flutter_pueda_mostrar(self):
         formulario = admin.site._registry[Tema].get_form(None)
         datos = dict(nombre='Prueba', codigo_tema='ejemplo', activo='True', nivel_dificultad=1)
         for area in ['', 'Matemáticas']:
             with self.subTest(area=area):
                 self.assertIn('area_curricular', formulario(dict(datos, area_curricular=area)).errors)
+        for nivel in ('', 0, -1):
+            with self.subTest(nivel=nivel):
+                form = formulario(dict(datos, area_curricular='ciencias', nivel_dificultad=nivel))
+                self.assertIn('nivel_dificultad', form.errors)
         self.assertTrue(formulario(dict(datos, area_curricular='logicoMatematico')).is_valid())
 
     def test_admin_puede_cambiar_la_respuesta_correcta_y_permutar_codigos(self):

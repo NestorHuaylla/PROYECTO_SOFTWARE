@@ -75,6 +75,8 @@ class TemaForm(ModelForm):
         datos = super().clean()
         if datos.get('activo') and not datos.get('area_curricular') and 'area_curricular' not in self.errors:
             self.add_error('area_curricular', 'Elige el área para que la app pueda mostrar el tema.')
+        if datos.get('activo') and 'nivel_dificultad' not in self.errors and (datos.get('nivel_dificultad') or 0) < 1:
+            self.add_error('nivel_dificultad', 'Indica un nivel de dificultad a partir de 1.')
         return datos
 
 

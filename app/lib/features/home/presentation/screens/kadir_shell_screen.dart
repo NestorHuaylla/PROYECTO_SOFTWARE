@@ -24,10 +24,12 @@ enum _KadirSubView { home, modes, practice, progress, skills, profile }
 
 class KadirShellScreen extends StatefulWidget {
   final KadirPaletteMode initialPalette;
+  final LearningApi? learningApi;
 
   const KadirShellScreen({
     super.key,
     this.initialPalette = KadirPaletteMode.orbita,
+    this.learningApi,
   });
 
   @override
@@ -36,6 +38,7 @@ class KadirShellScreen extends StatefulWidget {
 
 class _KadirShellScreenState extends State<KadirShellScreen> {
   final List<_KadirSubView> _navStack = <_KadirSubView>[_KadirSubView.home];
+  final _practiceKey = GlobalKey<KadirPracticeScreenState>();
 
   bool _backwards = false;
   late KadirPaletteMode _paletteMode;
@@ -46,9 +49,9 @@ class _KadirShellScreenState extends State<KadirShellScreen> {
   final _generation = AuthService.generation;
   String? _token() =>
       _generation == AuthService.generation ? AuthService.accessToken : null;
-  late final LearningApi? _api = _token() == null
-      ? null
-      : LearningApi(accessToken: _token);
+  late final LearningApi? _api =
+      widget.learningApi ??
+      (_token() == null ? null : LearningApi(accessToken: _token));
   Course? _course;
   String? _syncError;
   int? _nextLevel;
@@ -117,6 +120,9 @@ class _KadirShellScreenState extends State<KadirShellScreen> {
       setState(() {
         _course = course;
         _syncError = null;
+        for (final entry in course.lastByArea.entries) {
+          _lastTopicByArea.putIfAbsent(entry.key, () => entry.value);
+        }
         _completedTopicIds
           ..clear()
           ..addAll(
@@ -124,10 +130,14 @@ class _KadirShellScreenState extends State<KadirShellScreen> {
                 .where((t) => course.enrollment(t.id)?['completado'] == true)
                 .map((t) => t.id),
           );
-        if (!_choosingTopic &&
-            _currentView == _KadirSubView.home &&
-            topics.isNotEmpty) {
-          _rememberTopic(last ?? topics.first);
+        if (!_choosingTopic && topics.isNotEmpty) {
+          final first = topics
+              .where((t) => course.hasLessons(t.id))
+              .firstOrNull;
+          _rememberTopic(last ?? first ?? topics.first);
+        } else if (_currentView == _KadirSubView.practice) {
+          final selected = _preferredTopic(_selectedArea);
+          if (selected != null) _rememberTopic(selected);
         }
       });
     } catch (e) {
@@ -146,8 +156,10 @@ class _KadirShellScreenState extends State<KadirShellScreen> {
     if (course == null || !mounted) return;
     final id = enrollment['id_tema'] as int;
     final code = course.byCode.entries
-        .firstWhere((e) => e.value['id_tema'] == id)
-        .key;
+        .where((e) => e.value['id_tema'] == id)
+        .firstOrNull
+        ?.key;
+    if (code == null) return;
     setState(() {
       course.progress[id] = enrollment;
       if (enrollment['completado'] == true) {
@@ -333,6 +345,10 @@ class _KadirShellScreenState extends State<KadirShellScreen> {
   }
 
   void _goBack() {
+    if (_currentView == _KadirSubView.practice &&
+        _practiceKey.currentState?.backToSyllabus() == true) {
+      return;
+    }
     if (_navStack.length <= 1) return;
     setState(() {
       _backwards = true;
@@ -360,23 +376,24 @@ class _KadirShellScreenState extends State<KadirShellScreen> {
     }
   }
 
-  void _handleSelectArea(KadirAreaId area) {
+  KadirSyllabusTopic? _preferredTopic(KadirAreaId area) {
     final syllabus = _topics(area);
-    if (syllabus.isEmpty) {
-      setState(() => _selectedArea = area);
-      _navigateTo(_KadirSubView.practice);
-      return;
-    }
-    final nextTopic = syllabus.firstWhere(
-      (t) =>
-          t.id == _lastTopicByArea[area] && !_completedTopicIds.contains(t.id),
-      orElse: () => syllabus.firstWhere(
-        (t) => !_completedTopicIds.contains(t.id),
-        orElse: () => syllabus.first,
-      ),
-    );
+    final pending = syllabus.where((t) => !_completedTopicIds.contains(t.id));
+    return pending.where((t) => t.id == _lastTopicByArea[area]).firstOrNull ??
+        pending.where((t) => _course?.hasLessons(t.id) == true).firstOrNull ??
+        pending.firstOrNull ??
+        syllabus.firstOrNull;
+  }
 
-    _handleTopicSelected(nextTopic);
+  void _handleSelectArea(KadirAreaId area) {
+    _choosingTopic = true;
+    // No fijar la primera guía local mientras llega el progreso de la cuenta.
+    final loading = _api != null && _course == null && _syncError == null;
+    final nextTopic = loading ? null : _preferredTopic(area);
+    setState(() {
+      _selectedArea = area;
+      if (nextTopic != null) _rememberTopic(nextTopic);
+    });
     _navigateTo(_KadirSubView.practice);
   }
 
@@ -598,7 +615,7 @@ class _KadirShellScreenState extends State<KadirShellScreen> {
 
       case _KadirSubView.practice:
         return KadirPracticeScreen(
-          key: ValueKey('kadir_sub_practice_${_selectedArea.name}'),
+          key: _practiceKey,
           area: _selectedArea,
           paletteMode: _paletteMode,
           mascotId: _mascotId,

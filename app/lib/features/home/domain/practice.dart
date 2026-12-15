@@ -21,6 +21,7 @@ class KadirSyllabusTopic {
   final String unitNumber;
   final String title;
   final String shortGoal;
+  final int? difficultyLevel;
   final String durationLabel;
   final String coreConcept;
   final String formulaOrRule;
@@ -38,7 +39,8 @@ class KadirSyllabusTopic {
     required this.unitNumber,
     required this.title,
     required this.shortGoal,
-    required this.durationLabel,
+    this.difficultyLevel,
+    this.durationLabel = '',
     required this.coreConcept,
     required this.formulaOrRule,
     required this.keySteps,

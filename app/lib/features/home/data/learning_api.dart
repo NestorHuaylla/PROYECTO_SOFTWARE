@@ -136,6 +136,7 @@ class Course {
   final progress = <int, Json>{};
   final bookmarks = <String, Json>{};
   final guides = <String, KadirSyllabusTopic>{};
+  final lastByArea = <KadirAreaId, String>{};
   String? lastCode;
 
   Course(Json data) {
@@ -145,13 +146,16 @@ class Course {
     for (final row in (data['analogias'] as List).cast<Json>()) {
       bookmarks[row['tema_id'] as String] = row;
     }
+    final latestByArea = <KadirAreaId, DateTime>{};
+    DateTime? latest;
     for (final row in (data['temas'] as List).cast<Json>()) {
       final area = KadirAreaId.values
           .where((e) => e.name == row['area_curricular'])
           .firstOrNull;
       if (area == null) continue;
       final id = row['id_tema'] as int;
-      final code = row['codigo_tema'] as String? ?? 'tema-$id';
+      final rawCode = (row['codigo_tema'] as String?)?.trim();
+      final code = rawCode == null || rawCode.isEmpty ? 'tema-$id' : rawCode;
       final local = getKadirSyllabus(area)
           .where((t) => t.id == code)
           .firstOrNull;
@@ -168,8 +172,8 @@ class Course {
           title: row['nombre'] as String,
           shortGoal: description != null && description.isNotEmpty
               ? description
-              : local?.shortGoal ?? '$count microlecciones',
-          durationLabel: 'Nivel ${row['nivel_dificultad'] ?? 1}',
+              : local?.shortGoal ?? '',
+          difficultyLevel: row['nivel_dificultad'] as int?,
           formulaOrRule: count == 0
               ? 'Aún sin clases publicadas'
               : count == 1
@@ -185,18 +189,30 @@ class Course {
           checkExplanation: '',
         ),
       );
+
+      // Solo se retoma un tema que siga en el catálogo. La última actividad
+      // puede ser una respuesta o un marcador de analogías en otra área.
+      final enrollment = progress[id];
+      final bookmark = bookmarks[code];
+      if (enrollment == null && bookmark == null) continue;
+      final date =
+          DateTime.tryParse('${enrollment?['ultima_interaccion']}') ??
+          DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
+      final saved = DateTime.tryParse('${bookmark?['fecha_actualizacion']}');
+      final activity = saved != null && saved.isAfter(date) ? saved : date;
+      if (latest == null || activity.isAfter(latest)) {
+        latest = activity;
+        lastCode = code;
+      }
+      if (latestByArea[area] == null || activity.isAfter(latestByArea[area]!)) {
+        latestByArea[area] = activity;
+        lastByArea[area] = code;
+      }
     }
-    final recent = progress.values.firstOrNull;
-    final bookmark = bookmarks.values.firstOrNull;
-    final date = DateTime.tryParse('${recent?['ultima_interaccion']}');
-    final saved = DateTime.tryParse('${bookmark?['fecha_actualizacion']}');
-    lastCode = saved != null && (date == null || saved.isAfter(date))
-        ? bookmark!['tema_id'] as String
-        : byCode.entries
-              .where((e) => e.value['id_tema'] == recent?['id_tema'])
-              .firstOrNull
-              ?.key;
   }
+
+  bool hasLessons(String code) =>
+      (byCode[code]?['total_microlecciones'] as int? ?? 0) > 0;
 
   Json? enrollment(String code) => progress[byCode[code]?['id_tema']];
   int percent(String code) =>

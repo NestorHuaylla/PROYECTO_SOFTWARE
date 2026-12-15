@@ -82,28 +82,67 @@ class KadirPracticeScreen extends StatefulWidget {
   });
 
   @override
-  State<KadirPracticeScreen> createState() => _KadirPracticeScreenState();
+  State<KadirPracticeScreen> createState() => KadirPracticeScreenState();
 }
 
-class _KadirPracticeScreenState extends State<KadirPracticeScreen> {
+class KadirPracticeScreenState extends State<KadirPracticeScreen> {
   late final _sessions = widget.tutorSessions ?? <String, TutorSession>{};
   late List<KadirSyllabusTopic> _topics;
   late String _selectedTopicId;
   late Set<String> _completedIds;
+  int? _level;
   _PracticeStep _step = _PracticeStep.hub;
   bool _opening = false;
   List<KadirSyllabusTopic> get _catalog => widget.course == null
       ? getKadirSyllabus(widget.area)
       : widget.course!.byArea[widget.area] ?? [];
 
+  Iterable<KadirSyllabusTopic> get _visibleTopics => _level == null
+      ? _topics
+      : _topics.where((topic) => topic.difficultyLevel == _level);
+
+  String get _initialId {
+    final preferred =
+        widget.initialTopicId ?? widget.course?.lastByArea[widget.area];
+    return _topics.where((t) => t.id == preferred).firstOrNull?.id ??
+        _topics
+            .where((t) => widget.course?.hasLessons(t.id) == true)
+            .firstOrNull
+            ?.id ??
+        _topics.firstOrNull?.id ??
+        '';
+  }
+
+  bool backToSyllabus() {
+    if (_step == _PracticeStep.hub) return false;
+    setState(() => _step = _PracticeStep.hub);
+    return true;
+  }
+
+  void _filterLevel(int? level) {
+    if (_level == level) return;
+    setState(() {
+      _level = level;
+      if (!_visibleTopics.any((topic) => topic.id == _selectedTopicId)) {
+        _selectedTopicId = _visibleTopics.first.id;
+      }
+    });
+  }
+
   @override
   void didUpdateWidget(KadirPracticeScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.course != oldWidget.course || widget.area != oldWidget.area) {
       _topics = _catalog;
-      if (!_topics.any((t) => t.id == _selectedTopicId)) {
-        _selectedTopicId = _topics.firstOrNull?.id ?? '';
+      if (widget.area != oldWidget.area ||
+          oldWidget.course == null ||
+          !_topics.any((t) => t.id == _selectedTopicId)) {
+        _selectedTopicId = _initialId;
         _step = _PracticeStep.hub;
+      }
+      if (widget.area != oldWidget.area ||
+          !_visibleTopics.any((topic) => topic.id == _selectedTopicId)) {
+        _level = null;
       }
     }
     if (widget.course != null) {
@@ -117,13 +156,7 @@ class _KadirPracticeScreenState extends State<KadirPracticeScreen> {
   void initState() {
     super.initState();
     _topics = _catalog;
-    _selectedTopicId =
-        _topics
-            .where((topic) => topic.id == widget.initialTopicId)
-            .firstOrNull
-            ?.id ??
-        _topics.firstOrNull?.id ??
-        '';
+    _selectedTopicId = _initialId;
     _completedIds = Set<String>.from(widget.initialCompletedTopicIds);
   }
 
@@ -157,9 +190,11 @@ class _KadirPracticeScreenState extends State<KadirPracticeScreen> {
   int get _completedInArea =>
       _topics.where((t) => _completedIds.contains(t.id)).length;
 
-  void _selectTopic(KadirSyllabusTopic topic) {
+  void _selectTopic(KadirSyllabusTopic topic, {bool study = false}) {
+    if (_opening || _step != _PracticeStep.hub) return;
     setState(() {
       _selectedTopicId = topic.id;
+      if (study) _step = _PracticeStep.directStudy;
     });
     widget.onTopicSelected?.call(topic);
   }
@@ -266,11 +301,7 @@ class _KadirPracticeScreenState extends State<KadirPracticeScreen> {
       MaterialPageRoute(
         builder: (_) => AnalogyChatScreen(
           session: activeSession,
-          hasPractice:
-              (widget.course?.byCode[topic.id]?['total_microlecciones']
-                      as int? ??
-                  0) >
-              0,
+          hasPractice: widget.course?.hasLessons(topic.id) ?? false,
           palette: KadirPalette.fromMode(widget.paletteMode),
           mascotId: widget.mascotId,
           name: _mascotName,
@@ -370,8 +401,11 @@ class _KadirPracticeScreenState extends State<KadirPracticeScreen> {
         return _buildHubView(palette, isWide);
       case _PracticeStep.directStudy:
         final row = widget.course?.byCode[_selectedTopicId];
-        if (row != null && row['total_microlecciones'] > 0) {
+        if (row != null &&
+            row['total_microlecciones'] > 0 &&
+            widget.api != null) {
           return PublishedStudy(
+            key: ValueKey(row['id_tema']),
             api: widget.api!,
             topicId: row['id_tema'] as int,
             palette: palette,
@@ -395,7 +429,7 @@ class _KadirPracticeScreenState extends State<KadirPracticeScreen> {
         : _pAlpha(Colors.white, 0.84);
 
     return SingleChildScrollView(
-      key: const ValueKey('practice-hub'),
+      key: PageStorageKey('practice-hub-${widget.area.name}'),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -467,19 +501,45 @@ class _KadirPracticeScreenState extends State<KadirPracticeScreen> {
     final compact =
         MediaQuery.sizeOf(context).width < 365 ||
         MediaQuery.textScalerOf(context).scale(14) > 17;
+    final levels =
+        _topics.map((t) => t.difficultyLevel).whereType<int>().toSet().toList()
+          ..sort();
     final topicList = Column(
       mainAxisSize: MainAxisSize.min,
-      children: _topics.map((topic) {
+      children: _visibleTopics.map((topic) {
         final selected = topic.id == _selectedTopicId;
         final done = _completedIds.contains(topic.id);
         final progress = widget.course?.enrollment(topic.id);
+        final total = progress?['ejercicios_totales_tema'] as int? ?? 0;
+        final details = [
+          if (total > 0)
+            "${progress?['ejercicios_completados'] ?? 0} de $total ejercicios",
+          if (topic.shortGoal.isNotEmpty) topic.shortGoal,
+        ].join(' · ');
+        final published =
+            widget.api != null && widget.course?.hasLessons(topic.id) == true;
+        final hasGuide =
+            widget.course == null ||
+            widget.course!.guides.containsKey(topic.id);
+        final hasChat =
+            (_sessions[topic.id]?.messages.isNotEmpty ?? false) ||
+            widget.course?.bookmarks[topic.id] != null;
+        final level = topic.difficultyLevel;
+        final label = widget.course == null
+            ? topic.durationLabel
+            : level == null
+            ? 'Sin nivel'
+            : 'Nivel $level';
         return Padding(
+          key: ValueKey(topic.id),
           padding: const EdgeInsets.only(bottom: 10),
           child: Material(
             color: Colors.transparent,
             child: InkWell(
               borderRadius: BorderRadius.circular(16),
-              onTap: () => _selectTopic(topic),
+              onTap: !published && !hasGuide
+                  ? null
+                  : () => _selectTopic(topic, study: published),
               child: Container(
                 padding: EdgeInsets.symmetric(
                   horizontal: compact ? 10 : 14,
@@ -548,19 +608,19 @@ class _KadirPracticeScreenState extends State<KadirPracticeScreen> {
                             ),
                           ),
                           const SizedBox(height: 2),
-                          Text(
-                            progress != null &&
-                                    progress['ejercicios_totales_tema'] > 0
-                                ? "${progress['ejercicios_completados']} de ${progress['ejercicios_totales_tema']} ejercicios · ${topic.shortGoal}"
-                                : topic.shortGoal,
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              color: palette.textMuted,
-                            ),
-                          ),
-                          if (compact && topic.durationLabel.isNotEmpty)
+                          if (details.isNotEmpty)
                             Text(
-                              topic.durationLabel,
+                              details,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: palette.textMuted,
+                              ),
+                            ),
+                          if (widget.course != null || compact)
+                            Text(
+                              widget.course == null
+                                  ? label
+                                  : '$label · ${topic.formulaOrRule}',
                               style: TextStyle(
                                 fontSize: 11,
                                 color: palette.primary,
@@ -570,17 +630,35 @@ class _KadirPracticeScreenState extends State<KadirPracticeScreen> {
                       ),
                     ),
                     const SizedBox(width: 8),
-                    if ((_sessions[topic.id]?.messages.isNotEmpty ?? false) ||
-                        widget.course?.bookmarks[topic.id] != null)
+                    if (published && hasGuide)
+                      IconButton(
+                        tooltip: 'Analogías de ${topic.title}',
+                        onPressed: _opening
+                            ? null
+                            : () {
+                                setState(() => _selectedTopicId = topic.id);
+                                _openTutor();
+                              },
+                        icon: Icon(
+                          hasChat
+                              ? Icons.chat_bubble_outline_rounded
+                              : Icons.auto_awesome_rounded,
+                          size: 19,
+                          color: palette.primary,
+                        ),
+                      )
+                    else if (hasChat)
                       Icon(
                         Icons.chat_bubble_outline_rounded,
                         size: 16,
                         color: palette.primary,
                         semanticLabel: 'Plan de analogías disponible',
                       )
-                    else if (!compact)
+                    else if (published)
+                      Icon(Icons.chevron_right_rounded, color: palette.primary)
+                    else if (!compact && widget.course == null)
                       Text(
-                        topic.durationLabel,
+                        label,
                         style: TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w700,
@@ -602,10 +680,8 @@ class _KadirPracticeScreenState extends State<KadirPracticeScreen> {
     final guide = widget.course?.guides[_selectedTopicId];
     final hasGuide = widget.course == null || guide != null;
     final published =
-        (widget.course?.byCode[_selectedTopicId]?['total_microlecciones']
-                as int? ??
-            0) >
-        0;
+        widget.api != null &&
+        widget.course?.hasLessons(_selectedTopicId) == true;
     final footerBar = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -659,10 +735,9 @@ class _KadirPracticeScreenState extends State<KadirPracticeScreen> {
           ),
         if (published || hasGuide)
           TextButton.icon(
-            onPressed: () {
-              widget.onTopicSelected?.call(_selectedTopic);
-              setState(() => _step = _PracticeStep.directStudy);
-            },
+            onPressed: _opening
+                ? null
+                : () => _selectTopic(_selectedTopic, study: true),
             icon: const Icon(Icons.menu_book_rounded, size: 17),
             label: Text(
               published
@@ -705,6 +780,36 @@ class _KadirPracticeScreenState extends State<KadirPracticeScreen> {
             ],
           ),
           const SizedBox(height: 12),
+          if (levels.length > 1) ...[
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                for (final level in <int?>[null, ...levels])
+                  ChoiceChip(
+                    label: Text(level == null ? 'Todos' : 'Nivel $level'),
+                    selected: _level == level,
+                    onSelected: _opening ? null : (_) => _filterLevel(level),
+                    showCheckmark: false,
+                    selectedColor: palette.primary,
+                    backgroundColor: palette.surface,
+                    side: BorderSide(
+                      color: _level == level
+                          ? palette.primary
+                          : palette.glassBorder,
+                    ),
+                    labelStyle: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 12,
+                      color: _level == level
+                          ? palette.onPrimary
+                          : palette.textMain,
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 8),
+          ],
           topicList,
           const SizedBox(height: 6),
           footerBar,
